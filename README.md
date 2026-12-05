@@ -1,190 +1,214 @@
 <div align="center">
 
-<img src="assets/logo.png" width="132" alt="azurSDK logo" />
+<img src="assets/logo.png" width="104" alt="azurSDK logo" />
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=FF8052&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
+<h1>azurSDK</h1>
+<p>Explore the Azur Promilia SDK in your browser, or generate one from your installed game.</p>
 
-<p>
-  <img src="https://img.shields.io/badge/Rust-0.1.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
-  <img src="https://img.shields.io/badge/IL2CPP-v31-FF8052?style=for-the-badge" alt="IL2CPP v31" />
-  <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows" alt="Windows" />
-  <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
-</p>
+<p><a href="https://github.com/ahbabahsb01/azurSDK/releases/latest"><b>Download for Windows</b></a> &nbsp; / &nbsp; <a href="https://ahbabahsb01.github.io/azurSDK/"><b>Open SDK Explorer</b></a> &nbsp; / &nbsp; <a href="https://github.com/ahbabahsb01/azurSDK/issues">Report an issue</a></p>
 
-<p><a href="https://ahbabahsb01.github.io/azurSDK/"><b>▸ browse the dump online</b></a></p>
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:111210,50:252620,100:151613&height=120&section=header&text=&fontSize=0" width="100%" />
+<img src="https://img.shields.io/github/v/release/ahbabahsb01/azurSDK?style=flat-square&color=ff8052" alt="Latest release" />
+<img src="https://img.shields.io/badge/Windows-x64-252620?style=flat-square" alt="Windows x64" />
+<img src="https://img.shields.io/badge/IL2CPP-v31-252620?style=flat-square" alt="IL2CPP v31" />
 
 </div>
 
-## What it does
+## Start here
 
-One binary. It finds your Azur Promilia install on its own, then turns it into a
-ready-to-include C++17 header:
+| I want to... | Start with |
+|---|---|
+| Look up a type, field offset, or method address | [Open SDK Explorer](https://ahbabahsb01.github.io/azurSDK/). No download or game installation needed. |
+| Generate an SDK for my installed game build | [Download the Windows app](https://github.com/ahbabahsb01/azurSDK/releases/latest), then follow the steps below. |
+| Build or contribute to the tool | Jump to [Build from source](#build-from-source). |
 
-- **auto-detects** the install across every fixed drive (`YostarGames` layouts,
-  `SteamLibrary`, `Games/YostarGames`), matching on Azur Promilia's own markers --
-  `azursdk detect` lists every install found -- or takes `--install <dir>` / `AZUP_GAME_DIR`,
-- **decrypts** `global-metadata.dat` in-process -- the VM op table is re-derived from `GameAssembly.dll` machine code, nothing hardcoded,
-- **resolves** field offsets and method RVAs straight from the module,
-- **emits** one `struct` per type with `off_*` / `fn_*` constants,
-- **detects updates** -- a manifest of build id + hashes means a patched client is regenerated automatically.
+The Windows app is a **portable command-line tool**, not a graphical launcher.
+It reads the installed game files and exports a C++17 header, JSON, or web dataset.
+The Explorer shows a published dataset snapshot; it does not connect to your running game.
 
-```text
-install dir (auto-detected)
-   │  find global-metadata.dat + GameAssembly.dll
-   ▼
-VM decrypt (ops re-derived per build)
-   ▼
-metadata tables (self-calibrated strides)
-   ▼
-sdk.hpp  +  sdk.hpp.manifest ──► skip if unchanged / rebuild if patched
+## Run on Windows
+
+**Requirements:** 64-bit Windows, a complete Azur Promilia installation, and a
+writable folder for the exported files. The downloaded app does not require Rust
+or Python. Normal SDK generation does not require the game to be running.
+
+1. Open the [latest release](https://github.com/ahbabahsb01/azurSDK/releases/latest) and download the `azurSDK-...-win64.zip` asset. The GitHub **Source code** archives are not the ready-to-run app.
+2. Use **Extract All** and open the extracted folder. Choose a location you can write to, rather than `Program Files`. Do not run the executable from inside the ZIP preview.
+3. Double-click `azursdk.exe`. If one installation is detected, generation starts automatically.
+4. If several installations are listed, enter a number. If none are found, paste the game folder containing `GameAssembly.dll` and the game's data folder. Windows **Copy as path** quotes are accepted; type `q` to cancel.
+5. Wait for `done` or `up to date`. The app shows the full output path. Press Enter to close the window.
+
+The default result is `sdk.hpp` in the **current working folder**, usually the
+extracted folder when double-clicking. `sdk.hpp.manifest` sits beside it and
+records the game build and generation options. Keep the two files together.
+If the header is deleted, the next run recreates it.
+
+## Command-line quick start
+
+Open PowerShell in the extracted folder. Use `.\azursdk.exe` rather than
+`azursdk`; PowerShell needs the `.\` prefix for executables in the current folder.
+
+```powershell
+# Guided setup, the same as double-clicking
+.\azursdk.exe
+
+# List detected installations, or generate a header automatically
+.\azursdk.exe detect
+.\azursdk.exe sdk.hpp
+
+# Choose the game and output folder explicitly (replace the example path)
+.\azursdk.exe --install "C:\Games\Azur Promilia" "exports\player.hpp" --filter Player
+
+# Show all options without reading game files or generating output
+.\azursdk.exe --help
 ```
 
-## Quick start
+The app prints seven stages with timings, the destination, and errors with a
+recovery hint. Parent folders for exports are created automatically. If multiple
+game builds are installed, use `--install` to avoid choosing the wrong build.
+Alternatively, set `AZUP_GAME_DIR` to one game folder.
 
-Just run it with no arguments (or double-click `azursdk.exe`). If exactly one
-install is found it starts immediately and writes `sdk.hpp`; it only asks when
-there is a choice to make (several installs, or none detected). The window
-stays open until you press Enter.
+### Output formats
 
-```sh
-cargo build --release
+| Command | Result |
+|---|---|
+| `.\azursdk.exe sdk.hpp` | C++17 header with `off_*` field offsets and `fn_*` method RVAs |
+| `.\azursdk.exe dump.json --format json` | One JSON document for tooling and comparisons |
+| `.\azursdk.exe docs/data --format web` | `index.json`, `types-NNNN.json` chunks, and `manifest.txt` for the Explorer |
 
-# wizard (asks only when needed), then generates sdk.hpp
-azursdk
+`--filter Player` restricts the export to matching type or namespace names.
+`--helpers` includes generated helper types normally left out.
+`--quiet` prints only the absolute output path on success, including cached runs.
+Set `NO_COLOR=1` to disable terminal colors; redirected output is already uncolored.
 
-# or straight to a header (install auto-detected)
-azursdk sdk.hpp
+### Updates and regeneration
 
-# see what was detected (several clients / regions can coexist)
-azursdk detect
+An existing export is reused only when the game fingerprints, generator version,
+format, filter, helper setting, and required output files match. Older manifests
+are regenerated once. A changed filter or missing web chunk is not treated as
+"up to date".
 
-# explicit install dir, filtered to a namespace or type substring
-azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
+```powershell
+# Regenerate even when nothing appears to have changed
+.\azursdk.exe sdk.hpp --force
 
-# regenerate whenever the game patches
-azursdk sdk.hpp --watch --interval 30
-
-# other output formats
-azursdk dump.json --format json      # one JSON document
-azursdk docs/data --format web      # index + chunks for the web viewer
+# Check for game updates every 30 seconds; stop with Ctrl+C
+.\azursdk.exe sdk.hpp --watch --interval 30
 ```
 
-Every run prints the stages with timings:
+Watch mode skips unchanged results instead of rewriting them on every check.
+Replace the executable with a newer release to update the tool itself; watch
+mode does not download app updates.
 
-```text
-  azurSDK 0.1.0  · IL2CPP SDK generator for Azur Promilia
-  ─────────────────────────────────────────────────────────────
+## Use SDK Explorer
 
-  [1/7] locate install          F:\YostarGames  1.31s
-  [2/7] read game files         metadata 53.0 MB · GameAssembly 296.7 MB  162ms
-  [3/7] check build             AZUPRO_JP 1.0.2 · changed / new  1.55s
-  [4/7] decrypt metadata (VM)
-        ████████████████████████  100%  868,358 / 868,358
-        53.0 MB decrypted  248ms
-  [5/7] parse metadata          v31 · 53,640 types · 441,653 methods  3ms
-  [6/7] resolve + generate      24,127 structs · filter Player  1.43s
-  [7/7] write header            37.3 MB · sdk.hpp.manifest  0ms
+[Open the Explorer](https://ahbabahsb01.github.io/azurSDK/) on desktop or mobile.
 
-  done  4.70s  →  sdk.hpp  37.3 MB  24,127 structs
+1. Search a **type name or namespace**, then open a result. Use namespace and **With fields / With methods** filters to narrow the type list.
+2. Use **Fields**, **Methods**, or **Filter members** inside the selected type to find a member, signature, offset, or RVA.
+3. Click an address to copy it. The copy button beside the title copies the generated C++ type name.
+4. Bookmark useful types and reopen them under **Saved types**. Bookmarks stay in this browser; they are not an account or a cloud backup.
+5. Open **Feature lab** for curated movement, combat, and loot references. Choose a path, open a type, and use **Find [member]** to jump to a suggested starting point.
+
+**Feature lab contains SDK references, not live gameplay controls.** In-game
+behavior is unverified. Field offsets and method RVAs belong to the displayed
+dataset build, not necessarily your current game patch.
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+K` / `Cmd+K` or `/` | Focus type search |
+| Up / Down, then Enter | Navigate and open results |
+| Escape | Clear the current search or return to the mobile list |
+| `?` | Open help and keyboard shortcuts |
+
+For a local copy, serve `docs/` over HTTP rather than opening `index.html` directly:
+
+```powershell
+# From the repository folder; Python is only needed for this local web server
+py -3 -m http.server 8000 --directory docs
 ```
 
-Set `NO_COLOR=1` to disable colors; `--quiet` prints only the output path.
+Then visit `http://localhost:8000`. Exporting `--format web` creates the dataset,
+not the HTML/CSS/JavaScript viewer; use it with this repository's `docs/` files.
+The published web dataset changes only when its files are regenerated and deployed.
 
-Then in your module:
+## Troubleshooting
 
-```cpp
-#include "sdk.hpp"
+| What happened | What to do |
+|---|---|
+| No installation detected | Run `.\azursdk.exe detect`, or use `--install "C:\path\to\game"`. Choose the game folder, not the launcher executable. |
+| Several installations found | Choose a number in the wizard, or pass one concrete game folder with `--install`. A shared launcher folder may contain several builds. |
+| Cannot find the exported SDK | Read the absolute `output:` path or final result. Relative output names use the working folder, not necessarily the executable's folder. |
+| Access denied / write failed | Export into a writable folder and check whether another program has locked the destination. A partial write is an error, not success. |
+| Unknown option or format | Run `.\azursdk.exe --help`. Formats are exactly `hpp`, `json`, and `web`; options such as `--filter` need a value. |
+| Decryption or metadata parsing fails | Use `GameAssembly.dll` and metadata from the same complete game build. If the patch is unsupported, report the build, tool version, command, and full error. |
+| Explorer shows no results | Clear the search and reset filters. Feature lab and Saved types intentionally show only a subset. Global search is for types, not all member names. |
+| Explorer cannot load its dataset | Use the hosted Explorer or a local HTTP server. Check that `docs/data/index.json` and the chunk files are present, then choose **Try again**. |
+| Copy or bookmarks do not persist | Clipboard and browser storage can be blocked by browser settings. Saved types are local to the current browser profile. |
 
-uintptr_t base = /* GetModuleHandleA("GameAssembly.dll") */;
-using update_fn = void(__fastcall*)(void* self, float dt);
-auto update = reinterpret_cast<update_fn>(base + sdk::Azur_Gameplay_PlayerModule_BasePlayerController::fn_Update);
+The Windows binary is unsigned, so SmartScreen may show an unknown-publisher
+warning. A warning is not a safety guarantee in either direction: verify the
+download source and published checksums when available, inspect the source, or
+build it yourself. Do not disable your security software just to run this tool.
+Normal generation reads local game files and writes exports; the tool has no
+network or telemetry client.
+
+## Build from source
+
+Use the stable Rust **MSVC** toolchain, Visual Studio C++ Build Tools, and a Windows
+SDK. The SDK's `rc.exe` embeds the icon, version information, and application
+manifest. If it is unavailable, the build warns and may omit those resources.
+
+```powershell
+# From this repository's root
+cargo build --release --bin azursdk --target-dir target
+.\target\release\azursdk.exe --help
+
+# Unit and CLI regressions, plus available local-artifact smoke tests
+cargo test --all-targets --target-dir target
 ```
 
-## Output formats
+The executable is `target\release\azursdk.exe`. `--target-dir target` makes this
+location explicit even if your Cargo configuration uses a shared target folder.
+Artifact-dependent tests return early when the corresponding game files are absent.
+To also exercise generation, caching, all export formats, and failed `crack`
+writes against your own installed game:
 
-| `--format` | output | use |
-|---|---|---|
-| `hpp` (default) | C++17 header | include in a module |
-| `json` | one JSON document | tooling, diffing |
-| `web` | `<dir>/index.json` + `<dir>/types-NNNN.json` | the web viewer in `docs/` |
-
-The web viewer at https://ahbabahsb01.github.io/azurSDK/ is served from `docs/`
-by GitHub Pages; regenerate its data with `azursdk docs/data --format web`.
-
-## Workbench commands
-
-The same binary carries the dumper:
-
-```text
-info  pe  exports  meta  decode  decrypt  types  strings  dump
-methods  fields  cs  crack  find  rt  help  detect
+```powershell
+$env:AZUP_TEST_GAME_DIR = "C:\Games\Azur Promilia"
+cargo test --release --test smoke --target-dir target -- --ignored --test-threads=1
 ```
 
-`azursdk help` lists them. Highlights:
+These opt-in tests read the selected game and write only to temporary output folders.
 
-- `azursdk info` -- build id, module hashes, anti-cheat surface of the detected install
-- `azursdk crack <game-dir> <out-dir> --cs` -- full pipeline: decrypt + types + fields + methods + dump.cs
-- `azursdk find <meta> <GameAssembly.dll> <query>` -- quick RVA/offset lookup
-- `azursdk rt --exe AzurPromiliaJP.exe` -- attach read-only to the running game
+<details>
+<summary><b>Developer reference: workbench and internals</b></summary>
 
-## How the metadata is cracked
+The binary also provides `info`, `pe`, `exports`, `meta`, `decode`, `decrypt`,
+`types`, `strings`, `dump`, `methods`, `fields`, `cs`, `crack`, `find`, and `rt`.
+Run `.\azursdk.exe --help` for their arguments. For example:
 
-The client ships a custom container (`0x1357FEDA`) wrapping a per-build VM transform.
-`azursdk` locates the dispatcher in `GameAssembly.dll`, decodes each opcode's
-handler, and replays the 64-byte program over every chunk -- key and bytecode come
-from the file header, so the whole thing re-derives itself after every patch.
-
-```
-XOR      buf[p] ^= key[k] ^ imm
-SUB      buf[p] -= key[k] ; buf[p] +/-= imm
-ROT      buf[p] = ror8(buf[p], (key[k] +/- n) & 7)
-SWAP     swap(buf[p], buf[q])
-SUBDEC   r = buf[q]-1 ; buf[p] -= r ; buf[q] = r
+```powershell
+.\azursdk.exe info --game-dir "C:\Games\Azur Promilia"
+.\azursdk.exe crack "C:\Games\Azur Promilia" exports --filter Player --cs
 ```
 
-## Trust / why an AV may flag it
+The generation pipeline locates a matching DLL/metadata pair, fingerprints the
+build, decrypts the metadata when needed, calibrates metadata tables, resolves
+field offsets and method RVAs, and writes the selected format. The VM transform
+is derived from `GameAssembly.dll` rather than a fixed opcode table. Generated
+headers contain C++17 structs under `namespace sdk`; method addresses are RVAs,
+not absolute process addresses.
 
-A game-dumping tool is unsigned and touches `GameAssembly.dll`, so SmartScreen
-and some AVs will warn -- that is expected, not proof of malware. What you can
-check yourself:
+| Path | Purpose |
+|---|---|
+| `src/bin/azursdk.rs` | Wizard, argument validation, command dispatch |
+| `src/gen.rs` | Install detection, generation pipeline, manifests, watch mode |
+| `src/ui.rs` | Console progress and result messages |
+| `src/il2cpp.rs`, `src/vm.rs` | Metadata tables and per-build decryption |
+| `src/offsets.rs`, `src/sdk.rs`, `src/export.rs` | Resolution and output formats |
+| `src/cli.rs`, `src/runtime.rs` | Advanced commands and read-only process inspection |
+| `docs/` | Static Explorer and published dataset |
+| `assets/`, `build.rs` | Branding and embedded Windows resources |
+| `tools/make_icon.py` | Regenerate matching PNG, SVG, and ICO assets |
 
-- **The source is right here.** Everything the binary does is in `src/`; build
-  it yourself with `cargo build --release` and compare.
-- **No network, no telemetry.** The tool only reads the game files and writes
-  the header you ask for (plus its `.manifest`).
-- **Release matches the tag.** The released exe is built from the tagged
-  commit with `cargo build --release`.
-- **Unsigned by design.** Removing the SmartScreen warning requires a paid
-  code-signing certificate; without one, the "unknown publisher" badge stays.
-
-If Windows blocks the download, right-click the zip -> Properties -> Unblock, or
-run `Unblock-File` in PowerShell.
-
-## Project layout
-
-```
-src/
-  cli.rs      workbench commands (info/decrypt/methods/fields/cs/crack/find/rt)
-  gen.rs      generation pipeline + install detection
-  ui.rs       terminal colors, stage lines, progress bar
-  il2cpp.rs   metadata tables + self-calibration
-  vm.rs       per-build VM decrypt
-  offsets.rs  field offsets / method RVAs from the module
-  sdk.rs      C++ header generator
-  pe.rs       minimal PE reader        meta.rs   container classification
-  runtime.rs  read-only process reader sha256.rs  build fingerprints
-  bin/azursdk.rs  entry point: wizard, generate, update detection, dispatch
-assets/
-  icon.ico  logo.png  azursdk.rc  azursdk.manifest   (embedded via build.rs)
-tools/
-  calib.rs       table-layout diagnostics (not part of the build)
-  make_icon.py   regenerates assets/icon.ico + logo.png
-```
-
-<div align="center">
-
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:111210,50:252620,100:151613&height=100&section=footer" width="100%" />
-
-</div>
+</details>

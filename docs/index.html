@@ -47,8 +47,9 @@
     </nav>
     <div class="nav-label resource-label">RESOURCES</div>
     <nav class="resource-nav" aria-label="Resources">
-      <a class="nav-item" href="https://github.com/ahbabahsb01-bot/azurSDK" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-github"/></svg><span>Source code</span><svg class="icon external"><use href="#i-external"/></svg></a>
-      <a class="nav-item" href="https://github.com/ahbabahsb01-bot/azurSDK/releases" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-box"/></svg><span>Releases</span><svg class="icon external"><use href="#i-external"/></svg></a>
+      <a class="nav-item" href="https://github.com/ahbabahsb01/azurSDK#run-on-windows" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-code"/></svg><span>Getting started</span><svg class="icon external"><use href="#i-external"/></svg></a>
+      <a class="nav-item" href="https://github.com/ahbabahsb01/azurSDK" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-github"/></svg><span>Source code</span><svg class="icon external"><use href="#i-external"/></svg></a>
+      <a class="nav-item" href="https://github.com/ahbabahsb01/azurSDK/releases/latest" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-box"/></svg><span>Download app</span><svg class="icon external"><use href="#i-external"/></svg></a>
     </nav>
     <div class="sidebar-bottom">
       <div class="dataset-card">
@@ -58,18 +59,19 @@
         <div class="dataset-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="dataset-foot"><span>Image base</span><code id="image-base">...</code></div>
       </div>
-      <button class="shortcut-button" data-shortcuts><svg class="icon"><use href="#i-keyboard"/></svg><span>Keyboard shortcuts</span><kbd>?</kbd></button>
-      <div class="sidebar-signoff">Made for the curious.<span>v0.1</span></div>
+      <button class="shortcut-button" data-shortcuts><svg class="icon"><use href="#i-keyboard"/></svg><span>Help &amp; shortcuts</span><kbd>?</kbd></button>
+      <div class="sidebar-signoff">Made for the curious.<span>v0.1.1</span></div>
     </div>
   </aside>
 
   <div class="app">
     <header class="topbar">
       <div class="breadcrumb"><span class="mobile-brand">azurSDK<span>.</span></span><span class="desktop-crumb">Workspace</span><span class="crumb-slash">/</span><span id="view-crumb">Explorer</span></div>
-      <div class="topbar-actions"><span class="index-status" id="index-status"><span class="status-dot"></span><span id="status-text">Loading index</span></span><a class="github-link" href="https://github.com/ahbabahsb01-bot/azurSDK" target="_blank" rel="noopener noreferrer">View on GitHub<svg class="icon"><use href="#i-external"/></svg></a><button class="icon-button mobile-help" data-shortcuts aria-label="Keyboard shortcuts"><svg class="icon"><use href="#i-keyboard"/></svg></button></div>
+      <div class="topbar-actions"><span class="index-status" id="index-status"><span class="status-dot"></span><span id="status-text">Loading index</span></span><a class="github-link" href="https://github.com/ahbabahsb01/azurSDK/releases/latest" target="_blank" rel="noopener noreferrer">Download app<svg class="icon"><use href="#i-external"/></svg></a><button class="icon-button mobile-help" data-shortcuts aria-label="Help and keyboard shortcuts"><svg class="icon"><use href="#i-keyboard"/></svg></button></div>
     </header>
 
     <main id="main">
+      <noscript><p class="hint">SDK Explorer needs JavaScript to load its dataset. <a class="text-button" href="https://github.com/ahbabahsb01/azurSDK#run-on-windows">Read the guide or download the Windows app</a></p></noscript>
       <section class="intro" aria-labelledby="page-title">
         <div class="intro-copy"><div class="eyebrow"><span class="eyebrow-line"></span> THE SDK, DECODED</div><h1 id="page-title">Under the hood<span>.</span></h1><p id="page-description">Every type. Every offset. Nothing in your way.</p></div>
         <dl class="overview-stats" aria-label="Dataset totals"><div><dt>Types</dt><dd id="total-types">--</dd></div><div><dt>Fields</dt><dd id="total-fields">--</dd></div><div><dt>Methods</dt><dd id="total-methods">--</dd></div></dl>
@@ -83,7 +85,7 @@
         <div class="search-bar">
           <svg class="icon search-icon"><use href="#i-search"/></svg>
           <label class="sr-only" for="q">Search type names or namespaces</label>
-          <input id="q" type="search" placeholder="Search types, namespaces, possibilities..." autocomplete="off" spellcheck="false" aria-controls="list" disabled />
+          <input id="q" type="search" placeholder="Search type names or namespaces..." autocomplete="off" spellcheck="false" aria-controls="list" disabled />
           <button class="icon-button clear-search" id="clear-search" aria-label="Clear search" hidden><svg class="icon"><use href="#i-close"/></svg></button>
           <kbd class="search-shortcut">Ctrl K</kbd>
         </div>
@@ -108,6 +110,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-heading"><div><span class="eyebrow">LESS CLICKING, MORE EXPLORING</span><h2 id="shortcuts-title">Take a shortcut.</h2></div><button class="icon-button" id="close-shortcuts" aria-label="Close shortcuts"><svg class="icon"><use href="#i-close"/></svg></button></div><dl class="shortcut-list"><div><dt>Find a type</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd> or <kbd>/</kbd></dd></div><div><dt>Move through results</dt><dd><kbd>&uarr;</kbd><kbd>&darr;</kbd></dd></div><div><dt>Open focused result</dt><dd><kbd>Enter</kbd></dd></div><div><dt>Clear search / back to list</dt><dd><kbd>Esc</kbd></dd></div><div><dt>Show keyboard shortcuts</dt><dd><kbd>?</kbd></dd></div></dl><p class="dialog-note">On macOS, use Command instead of Ctrl.</p></dialog>
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-heading"><div><span class="eyebrow">START HERE, THEN GO FASTER</span><h2 id="shortcuts-title">Help &amp; shortcuts.</h2></div><button class="icon-button" id="close-shortcuts" aria-label="Close help"><svg class="icon"><use href="#i-close"/></svg></button></div><p class="dialog-note">Search a type or namespace, open a result, then filter its fields and methods. Bookmarks stay in this browser. This is a dataset snapshot, not a live game connection.</p><div class="dialog-links"><a href="https://github.com/ahbabahsb01/azurSDK#run-on-windows" target="_blank" rel="noopener noreferrer">Read the guide<svg class="icon"><use href="#i-external"/></svg></a><a href="https://github.com/ahbabahsb01/azurSDK/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows app<svg class="icon"><use href="#i-external"/></svg></a></div><dl class="shortcut-list"><div><dt>Find a type</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd> or <kbd>/</kbd></dd></div><div><dt>Move through results</dt><dd><kbd>&uarr;</kbd><kbd>&darr;</kbd></dd></div><div><dt>Open focused result</dt><dd><kbd>Enter</kbd></dd></div><div><dt>Clear search / back to list</dt><dd><kbd>Esc</kbd></dd></div><div><dt>Open help and shortcuts</dt><dd><kbd>?</kbd></dd></div></dl><p class="dialog-note">On macOS, use Command instead of Ctrl.</p></dialog>
 </body>
 </html>

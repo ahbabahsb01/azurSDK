@@ -16,7 +16,7 @@ pub struct Args {
     pub watch: bool,
     pub interval: u64,
     pub include_helpers: bool,
-    /// Output format: "hpp" (C++ header, default) or "json" (web viewer data).
+    /// Output format: "hpp" (C++ header), "json" (one document), or "web" (chunks).
     pub format: String,
 }
 
@@ -71,70 +71,63 @@ fn install_candidates() -> Vec<PathBuf> {
     roots
 }
 
-/// A directory is an Azur Promilia install root when it (or a descendant) holds
-/// the game's own markers next to the IL2CPP files. Matching only on
-/// GameAssembly.dll would pick up any Unity game.
+/// A concrete game root, not a shared launcher folder containing several games.
 pub fn is_install(dir: &Path) -> bool {
-    let Some(dll) = cli::find_file(dir, "GameAssembly.dll", 5) else {
-        return false;
-    };
-    let Some(root) = dll.parent() else {
-        return false;
-    };
-    cli::find_file(root, "global-metadata.dat", 7).is_some()
-        && (has_entry(root, "AzurPromilia") || has_entry(root, "AZUPRO"))
+    dir.join("GameAssembly.dll").is_file()
+        && cli::find_file(dir, "global-metadata.dat", 7).is_some()
+        && (has_entry(dir, "AzurPromilia") || has_entry(dir, "AZUPRO"))
+}
+
+fn collect_installs(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if is_install(dir) {
+        let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if !found.contains(&root) { found.push(root); }
+        return;
+    }
+    if depth == 0 { return; }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut children: Vec<_> = entries.flatten().map(|entry| entry.path())
+            .filter(|path| path.is_dir()).collect();
+        children.sort();
+        for child in children { collect_installs(&child, depth - 1, found); }
+    }
+}
+
+/// Resolve an explicit folder without pairing files from different installations.
+pub fn resolve_install(dir: &Path) -> Res<PathBuf> {
+    if dir.join("GameAssembly.dll").is_file() {
+        if cli::find_file(dir, "global-metadata.dat", 7).is_none() {
+            return Err(format!("global-metadata.dat not found under {}; select the complete game folder", dir.display()));
+        }
+        return Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()));
+    }
+    let mut found = Vec::new();
+    collect_installs(dir, 5, &mut found);
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(format!("no complete game installation under {}; select the folder containing GameAssembly.dll and the game's data folder", dir.display())),
+        _ => Err(format!("multiple installations under {}; select one game folder:\n{}", dir.display(),
+            found.iter().map(|path| format!("  {}", path.display())).collect::<Vec<_>>().join("\n"))),
+    }
 }
 
 /// Every distinct install found on this machine.
 pub fn detect_installs() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
-    let mut consider = |p: PathBuf| {
-        let key = cli::find_file(&p, "GameAssembly.dll", 5)
-            .and_then(|dll| dll.parent().map(|d| d.to_path_buf()));
-        if !found.iter().any(|f| {
-            cli::find_file(f, "GameAssembly.dll", 5).and_then(|d| d.parent().map(|x| x.to_path_buf()))
-                == key
-        }) {
-            found.push(p);
-        }
-    };
     for root in install_candidates() {
-        if !root.exists() {
-            continue;
-        }
-        if is_install(&root) {
-            consider(root);
-            continue;
-        }
-        if let Ok(rd) = std::fs::read_dir(&root) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.is_dir() && is_install(&p) {
-                    consider(p);
-                }
-            }
-        }
+        collect_installs(&root, 5, &mut found);
     }
     found
 }
 
-/// Pick one install: the only one, the first when several exist, or None.
-pub fn detect_install(ui: &Ui) -> Option<PathBuf> {
+/// Noninteractive runs must not silently choose between different game builds.
+pub fn detect_install() -> Res<PathBuf> {
     let all = detect_installs();
     match all.len() {
-        0 => None,
-        1 => Some(all.into_iter().next().unwrap()),
-        _ => {
-            let first = all[0].clone();
-            let rest: Vec<String> = all.iter().skip(1).map(|p| p.display().to_string()).collect();
-            ui.error(&format!(
-                "{} installs found; using {}\n         other: {}\n         pick one with --install <dir>",
-                all.len(),
-                first.display(),
-                rest.join(", ")
-            ));
-            Some(first)
-        }
+        0 => Err("no Azur Promilia install found; run `azursdk detect` or pass --install <game-folder>".into()),
+        1 => Ok(all.into_iter().next().unwrap()),
+        _ => Err(format!("{} installations found; choose one with --install <game-folder>:\n{}", all.len(),
+            all.iter().map(|path| format!("  {}", path.display())).collect::<Vec<_>>().join("\n"))),
     }
 }
 
@@ -212,12 +205,13 @@ impl Fingerprint {
     }
 }
 
-fn manifest_path(out: &str) -> PathBuf {
-    PathBuf::from(format!("{out}.manifest"))
+fn manifest_path(a: &Args) -> PathBuf {
+    if a.format == "web" { Path::new(&a.out).join("manifest.txt") }
+    else { PathBuf::from(format!("{}.manifest", a.out)) }
 }
 
-fn read_manifest(out: &str) -> Option<Vec<(String, String)>> {
-    let s = std::fs::read_to_string(manifest_path(out)).ok()?;
+fn read_manifest(a: &Args) -> Option<Vec<(String, String)>> {
+    let s = std::fs::read_to_string(manifest_path(a)).ok()?;
     let mut v = Vec::new();
     for line in s.lines() {
         if let Some((k, val)) = line.split_once('=') {
@@ -227,25 +221,36 @@ fn read_manifest(out: &str) -> Option<Vec<(String, String)>> {
     Some(v)
 }
 
-fn manifest_matches(out: &str, fp: &Fingerprint) -> bool {
-    let Some(m) = read_manifest(out) else { return false };
+fn generation_key(a: &Args, version: &str) -> String {
+    sha256::sha256_hex(format!("{version}\0{}\0{:?}\0{}", a.format, a.filter, a.include_helpers).as_bytes())
+}
+
+fn manifest_matches(a: &Args, fp: &Fingerprint, version: &str) -> bool {
+    let Some(m) = read_manifest(a) else { return false };
     let get = |k: &str| m.iter().find(|(mk, _)| mk == k).map(|(_, v)| v.as_str());
-    get("build_id") == Some(fp.build_id.as_str())
+    let exists = |path: &Path| path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0);
+    let complete = if a.format == "web" {
+        exists(&Path::new(&a.out).join("index.json")) && get("chunks")
+            .and_then(|v| v.parse::<usize>().ok())
+            .is_some_and(|chunks| (0..chunks).all(|n| exists(&Path::new(&a.out).join(format!("types-{n:04}.json")))))
+    } else { exists(Path::new(&a.out)) };
+    complete && get("generation_sha256") == Some(generation_key(a, version).as_str())
+        && get("build_id") == Some(fp.build_id.as_str())
         && get("metadata_sha256") == Some(fp.metadata_sha.as_str())
         && get("module_sha256") == Some(fp.module_sha.as_str())
 }
 
-fn write_manifest(out: &str, fp: &Fingerprint) -> Res<()> {
+fn write_manifest(a: &Args, fp: &Fingerprint, version: &str, chunks: usize) -> Res<()> {
     let body = format!(
-        "build_id={}\nmetadata_sha256={}\nmodule_sha256={}\n",
-        fp.build_id, fp.metadata_sha, fp.module_sha
+        "build_id={}\nmetadata_sha256={}\nmodule_sha256={}\ngeneration_sha256={}\nchunks={}\n",
+        fp.build_id, fp.metadata_sha, fp.module_sha, generation_key(a, version), chunks
     );
-    std::fs::write(manifest_path(out), body).map_err(|e| format!("write manifest: {e}"))
+    let path = manifest_path(a);
+    std::fs::write(&path, body).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
 fn load_install(dir: &Path) -> Res<(Vec<u8>, Vec<u8>)> {
-    let dll_p = cli::find_file(dir, "GameAssembly.dll", 5)
-        .ok_or_else(|| format!("GameAssembly.dll not found under {}", dir.display()))?;
+    let dll_p = dir.join("GameAssembly.dll");
     let meta_p = cli::find_file(dir, "global-metadata.dat", 7)
         .ok_or_else(|| format!("global-metadata.dat not found under {}", dir.display()))?;
     let metadata = std::fs::read(&meta_p).map_err(|e| format!("read {}: {e}", meta_p.display()))?;
@@ -270,16 +275,21 @@ fn ensure_decrypted(metadata: Vec<u8>, dll: &pe::Pe, ui: &Ui) -> Res<Vec<u8>> {
 /// Run the full pipeline once. `Ok(true)` = generated, `Ok(false)` = up to date.
 pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
     let t_all = Instant::now();
+    if !matches!(a.format.as_str(), "hpp" | "json" | "web") {
+        return Err(format!("unknown format {:?}; choose hpp, json, or web", a.format));
+    }
+    let output = std::path::absolute(&a.out).map_err(|e| format!("resolve output path: {e}"))?;
+    let output = output.display().to_string();
 
     // 1: locate the install
     let t = Instant::now();
-    let dir = match &a.install {
-        Some(d) => PathBuf::from(d),
-        None => detect_install(ui).ok_or(
-            "no Azur Promilia install found (set AZUP_GAME_DIR or pass --install <dir>)",
-        )?,
+    let requested = a.install.clone().or_else(|| std::env::var("AZUP_GAME_DIR").ok().filter(|s| !s.is_empty()));
+    let dir = match requested {
+        Some(d) => resolve_install(Path::new(&d))?,
+        None => detect_install()?,
     };
     ui.stage(1, STAGES, "locate install", &ui.value(&dir.display().to_string()), t.elapsed());
+    ui.info(&format!("output: {}", ui.value(&output)));
 
     // 2: read the game files
     let t = Instant::now();
@@ -300,13 +310,14 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
     let t = Instant::now();
     let dll = pe::Pe::from_bytes(dll_bytes.clone())?;
     let fp = fingerprint(&dir, &metadata_raw, &dll_bytes);
-    if !a.force && !a.watch && manifest_matches(&a.out, &fp) {
+    if !a.force && manifest_matches(a, &fp, version) {
         ui.stage(3, STAGES, "check build", &format!("{} · {}", ui.value(&fp.label()), ui.ok("unchanged")), t.elapsed());
         ui.info(&format!(
             "{} is up to date; use {} to regenerate",
-            ui.bold(&a.out),
+            ui.bold(&output),
             ui.value("--force")
         ));
+        if ui.quiet { println!("{output}"); }
         return Ok(false);
     }
     ui.stage(3, STAGES, "check build", &format!("{} · {}", ui.value(&fp.label()), ui.warn("changed / new")), t.elapsed());
@@ -348,12 +359,20 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
         ("metadata_sha256", fp.metadata_sha.clone()),
         ("module_sha256", fp.module_sha.clone()),
     ];
+    // An old success marker must not survive a partially written replacement.
+    let manifest = manifest_path(a);
+    match std::fs::remove_file(&manifest) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot replace manifest {}: {error}; existing output has not been changed", manifest.display())),
+    }
+    let mut web_counts = None;
     let out = match a.format.as_str() {
         "json" => export::to_json(&md, &dll, &opts, &build)?,
         "web" => {
             let dir = std::path::Path::new(&a.out);
             let (types, chunks) = export::to_web(&md, &dll, &opts, &build, dir)?;
-            ui.info(&format!("{} types in {} chunks -> {}", thousands(types), chunks, dir.display()));
+            web_counts = Some((types, chunks));
             String::new()
         }
         _ => sdk::generate_with(&md, &dll, &opts)?,
@@ -364,8 +383,12 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
         STAGES,
         "resolve + generate",
         &format!(
-            "{} structs{}",
-            thousands(structs),
+            "{}{}",
+            match a.format.as_str() {
+                "web" => format!("{} types in {} chunks", thousands(web_counts.unwrap().0), web_counts.unwrap().1),
+                "json" => format!("{} JSON document", bytes(out.len())),
+                _ => format!("{} structs", thousands(structs)),
+            },
             match &a.filter {
                 Some(f) => format!(" · filter {}", ui.value(f)),
                 None => String::new(),
@@ -377,40 +400,161 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
     // 7: write
     let t = Instant::now();
     if a.format == "web" {
-        std::fs::write(std::path::Path::new(&a.out).join("manifest.txt"), format!("build_id={}\nmetadata_sha256={}\nmodule_sha256={}\n", fp.build_id, fp.metadata_sha, fp.module_sha)).map_err(|e| format!("write manifest: {e}"))?;
-        ui.summary(t_all.elapsed(), &a.out, 0, 0);
+        write_manifest(a, &fp, version, web_counts.unwrap().1)?;
+        ui.stage(7, STAGES, "write web data", &ui.value(&output), t.elapsed());
+        ui.summary(t_all.elapsed(), &output, 0, 0);
         return Ok(true);
     }
+    if let Some(parent) = Path::new(&a.out).parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
     std::fs::write(&a.out, &out).map_err(|e| format!("write {}: {e}", a.out))?;
-    write_manifest(&a.out, &fp)?;
+    write_manifest(a, &fp, version, 0)?;
     ui.stage(
         7,
         STAGES,
-        "write header",
-        &format!("{} · {}", ui.value(&bytes(out.len())), ui.dim(&format!("{}.manifest", a.out))),
+        if a.format == "json" { "write JSON" } else { "write header" },
+        &format!("{} · {}", ui.value(&bytes(out.len())), ui.dim(&format!("{output}.manifest"))),
         t.elapsed(),
     );
 
-    ui.summary(t_all.elapsed(), &a.out, out.len(), structs);
-    let _ = version;
+    ui.summary(t_all.elapsed(), &output, out.len(), structs);
     Ok(true)
 }
 
 pub fn watch(a: &Args, ui: &Ui, version: &str) {
-    let mut last = String::new();
     loop {
         match run(a, ui, version) {
             Ok(_) => {}
             Err(e) => ui.error(&e),
         }
-        let next = format!(
-            "{}  {}",
-            ui.dim(&format!("watching · next check in {}s · Ctrl+C to stop", a.interval.max(1))),
-            last
-        );
-        last.clear();
-        println!("  {next}");
-        println!();
+        if !ui.quiet {
+            ui.info(&format!("watching · next check in {}s · Ctrl+C to stop", a.interval.max(1)));
+            println!();
+        }
         std::thread::sleep(Duration::from_secs(a.interval.max(1)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let path = std::env::temp_dir().join(format!("azursdk-test-{}-{id}", std::process::id()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn args(&self, format: &str) -> Args {
+            Args { install: None, out: self.0.join("output").display().to_string(), filter: None,
+                force: false, watch: false, interval: 5, include_helpers: false, format: format.into() }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    fn fingerprint() -> Fingerprint {
+        Fingerprint { build_id: "build".into(), tag: "JP".into(), version: "1".into(),
+            metadata_sha: "metadata".into(), module_sha: "module".into() }
+    }
+
+    #[test]
+    fn cache_tracks_options_generator_and_game_build() {
+        let temp = TempDir::new();
+        let mut a = temp.args("hpp");
+        let mut fp = fingerprint();
+        std::fs::write(&a.out, "header").unwrap();
+        write_manifest(&a, &fp, "1", 0).unwrap();
+        assert!(manifest_matches(&a, &fp, "1"));
+        a.watch = true;
+        assert!(manifest_matches(&a, &fp, "1"));
+        assert!(!manifest_matches(&a, &fp, "2"));
+        a.filter = Some("Player\n=Other".into());
+        assert!(!manifest_matches(&a, &fp, "1"));
+        write_manifest(&a, &fp, "1", 0).unwrap();
+        assert!(manifest_matches(&a, &fp, "1"));
+        a.include_helpers = true;
+        assert!(!manifest_matches(&a, &fp, "1"));
+        write_manifest(&a, &fp, "1", 0).unwrap();
+        a.format = "json".into();
+        assert!(!manifest_matches(&a, &fp, "1"));
+        write_manifest(&a, &fp, "1", 0).unwrap();
+        fp.module_sha = "patched".into();
+        assert!(!manifest_matches(&a, &fp, "1"));
+    }
+
+    #[test]
+    fn cache_requires_existing_nonempty_output_and_current_manifest() {
+        let temp = TempDir::new();
+        let a = temp.args("hpp");
+        let fp = fingerprint();
+        write_manifest(&a, &fp, "1", 0).unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+        std::fs::write(&a.out, "").unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+        std::fs::write(&a.out, "header").unwrap();
+        assert!(manifest_matches(&a, &fp, "1"));
+        std::fs::write(manifest_path(&a), "build_id=build\nmetadata_sha256=metadata\nmodule_sha256=module\n").unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+    }
+
+    #[test]
+    fn cache_requires_every_web_chunk() {
+        let temp = TempDir::new();
+        let a = temp.args("web");
+        let fp = fingerprint();
+        std::fs::create_dir_all(&a.out).unwrap();
+        std::fs::write(Path::new(&a.out).join("index.json"), "{}").unwrap();
+        std::fs::write(Path::new(&a.out).join("types-0000.json"), "[]").unwrap();
+        write_manifest(&a, &fp, "1", 2).unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+        std::fs::write(Path::new(&a.out).join("types-0001.json"), "[]").unwrap();
+        assert!(manifest_matches(&a, &fp, "1"));
+        std::fs::remove_file(Path::new(&a.out).join("index.json")).unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+    }
+
+    #[test]
+    fn detection_preserves_sibling_installs_and_pairs_their_files() {
+        let temp = TempDir::new();
+        let mut expected = Vec::new();
+        for region in ["JP", "CN"] {
+            let root = temp.0.join(region);
+            let metadata = root.join("AzurPromilia_Data/il2cpp_data/Metadata");
+            std::fs::create_dir_all(&metadata).unwrap();
+            std::fs::write(root.join("GameAssembly.dll"), region).unwrap();
+            std::fs::write(root.join("AzurPromilia.exe"), "marker").unwrap();
+            std::fs::write(metadata.join("global-metadata.dat"), region).unwrap();
+            expected.push(root.canonicalize().unwrap());
+        }
+        expected.sort();
+        let mut found = Vec::new();
+        collect_installs(&temp.0, 5, &mut found);
+        collect_installs(&expected[0], 5, &mut found);
+        assert_eq!(found, expected);
+        assert!(!is_install(&temp.0));
+        assert!(resolve_install(&temp.0).unwrap_err().contains("multiple installations"));
+        for root in found {
+            assert_eq!(resolve_install(&root).unwrap(), root);
+            let (metadata, dll) = load_install(&root).unwrap();
+            assert_eq!(metadata, dll);
+        }
+    }
+
+    #[test]
+    fn incomplete_or_unrelated_game_is_not_auto_detected() {
+        let temp = TempDir::new();
+        std::fs::write(temp.0.join("GameAssembly.dll"), "dll").unwrap();
+        assert!(resolve_install(&temp.0).is_err());
+        std::fs::write(temp.0.join("global-metadata.dat"), "metadata").unwrap();
+        assert!(!is_install(&temp.0));
+        assert!(resolve_install(&temp.0).is_ok());
     }
 }

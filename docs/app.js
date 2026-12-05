@@ -220,7 +220,7 @@ function renderType(type) {
     <div class="type-summary"><span class="summary-chip"><b>${fmt(fields.length)}</b> fields</span><span class="summary-chip"><b>${fmt(methods.length)}</b> methods</span><span class="summary-divider"></span><span>IL2CPP type</span></div>
     ${feature ? `<aside class="feature-context" aria-label="Feature exploration hint"><div><span class="eyebrow">${esc(system.title)} / START HERE</span><p>${esc(feature.note)}</p></div><button data-member-focus="${esc(feature.member)}">Find ${esc(feature.member)}${icon("search")}</button></aside>` : ""}
     <div class="member-toolbar"><div class="member-tabs" role="group" aria-label="Member view"><button class="member-tab active" data-tab="all" aria-pressed="true">Overview</button><button class="member-tab" data-tab="fields" aria-pressed="false">Fields <span>${fields.length}</span></button><button class="member-tab" data-tab="methods" aria-pressed="false">Methods <span>${methods.length}</span></button></div><label class="sr-only" for="member-q">Filter members</label><input class="member-filter" id="member-q" type="search" placeholder="Filter members..." autocomplete="off" spellcheck="false" aria-controls="members" /></div>
-    <div id="members">${renderMembers(type)}</div><p class="detail-note">${icon("code")}Offsets are re-derived with every client patch. Click an address to copy.</p></div>`;
+    <div id="members">${renderMembers(type)}</div><p class="detail-note">${icon("code")}Dataset snapshot, not a live game connection. Click an address to copy.</p></div>`;
 }
 
 function renderMembers(type) {

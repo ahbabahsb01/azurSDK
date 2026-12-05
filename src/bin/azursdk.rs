@@ -16,8 +16,7 @@ use azup_dumper::gen;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn parse_args() -> Result<(gen::Args, bool), String> {
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+fn parse_args(argv: &[String]) -> Result<(gen::Args, bool), String> {
     let mut pos: Vec<String> = Vec::new();
     let mut install = None;
     let mut filter = None;
@@ -30,39 +29,51 @@ fn parse_args() -> Result<(gen::Args, bool), String> {
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         match x.as_str() {
-            "--install" | "--game-dir" => install = it.next().cloned(),
-            "--filter" => filter = it.next().cloned(),
+            "--install" | "--game-dir" | "--filter" | "--format" | "--interval" => {
+                let value = it.next().filter(|v| !v.is_empty() && !v.starts_with('-'))
+                    .ok_or_else(|| format!("{x} needs a value; see `azursdk --help`"))?;
+                match x.as_str() {
+                    "--install" | "--game-dir" => install = Some(value.clone()),
+                    "--filter" => filter = Some(value.clone()),
+                    "--format" => format = value.clone(),
+                    _ => interval = value.parse::<u64>().ok().filter(|v| *v > 0)
+                        .ok_or("--interval needs a positive number of seconds")?,
+                }
+            }
             "--force" => force = true,
             "--watch" => watch = true,
             "--helpers" => include_helpers = true,
             "--quiet" => quiet = true,
-            "--format" => format = it.next().cloned().unwrap_or_else(|| "hpp".into()),
-            "--interval" => {
-                interval = it.next().and_then(|v| v.parse().ok()).ok_or("--interval needs seconds")?
-            }
-            other if other.starts_with("--") => {}
+            "--" => { pos.extend(it.cloned()); break; }
+            other if other.starts_with('-') => return Err(format!("unknown option {other}; see `azursdk --help`")),
             other => pos.push(other.to_string()),
         }
     }
     if pos.first().map(|p| p == "gen").unwrap_or(false) {
         pos.remove(0);
     }
-    let out = pos.first().cloned().ok_or(
-        "usage: azursdk [--install <dir>] <out.hpp> [--force] [--watch] [--filter s] | azursdk <command> ...",
-    )?;
+    if pos.len() != 1 {
+        return Err("provide exactly one output file or directory; see `azursdk --help`".into());
+    }
+    if !matches!(format.as_str(), "hpp" | "json" | "web") {
+        return Err(format!("unknown format {format:?}; choose hpp, json, or web"));
+    }
+    let out = pos.remove(0);
     Ok((gen::Args { install, out, filter, force, watch, interval, include_helpers, format }, quiet))
 }
 
-fn ask(prompt: &str, default: &str) -> String {
+fn ask(prompt: &str, default: &str) -> Result<String, String> {
     print!("  {prompt} {}", if default.is_empty() { String::new() } else { format!("[{default}] ") });
     let _ = std::io::stdout().flush();
     let mut line = String::new();
-    let _ = std::io::stdin().read_line(&mut line);
+    if std::io::stdin().read_line(&mut line).map_err(|e| format!("read input: {e}"))? == 0 {
+        return Err("input closed; no SDK was generated".into());
+    }
     let line = line.trim().to_string();
     if line.is_empty() {
-        default.to_string()
+        Ok(default.to_string())
     } else {
-        line
+        Ok(line)
     }
 }
 
@@ -73,39 +84,82 @@ fn pause() {
     let _ = std::io::stdin().read_line(&mut line);
 }
 
+fn install_choice(pick: &str, installs: &[std::path::PathBuf]) -> Result<std::path::PathBuf, String> {
+    let pick = pick.trim();
+    if !installs.is_empty() {
+        if let Ok(n) = pick.parse::<usize>() {
+            return installs.get(n.wrapping_sub(1)).cloned()
+                .ok_or_else(|| format!("choose a number from 1 to {} or paste a game folder", installs.len()));
+        }
+    }
+    let path = pick.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(pick);
+    if path.is_empty() { return Err("paste the game folder, or type q to cancel".into()); }
+    Ok(std::path::PathBuf::from(path))
+}
+
 /// Interactive wizard used when the binary is launched with no arguments.
 /// It only asks when a choice is genuinely needed: the output defaults to
 /// `sdk.hpp` and everything is dumped unless a filter is passed on the CLI.
-fn wizard(ui: &Ui) -> gen::Args {
+fn wizard(ui: &Ui) -> Result<gen::Args, String> {
     ui.banner(VERSION);
     let installs = gen::detect_installs();
-    let install = if installs.is_empty() {
-        ui.info("no install found automatically");
-        ask("install directory:", "")
-    } else if installs.len() == 1 {
-        ui.info(&format!("install: {}", ui.value(&installs[0].display().to_string())));
-        installs[0].display().to_string()
-    } else {
+    if installs.is_empty() {
+        ui.info("no install found automatically; paste the game folder, or type q to cancel");
+        ui.info("choose the folder containing GameAssembly.dll; quoted paths are accepted");
+    } else if installs.len() > 1 {
         ui.info("installs found:");
         for (i, p) in installs.iter().enumerate() {
             println!("    {} {}", ui.dim(&format!("{})", i + 1)), p.display());
         }
-        let pick = ask("pick one (number or path):", "1");
-        match pick.parse::<usize>() {
-            Ok(n) if n >= 1 && n <= installs.len() => installs[n - 1].display().to_string(),
-            _ => pick,
+    }
+    let install = loop {
+        let picked = if installs.len() == 1 {
+            installs[0].clone()
+        } else {
+            let pick = if installs.is_empty() { ask("install directory:", "")? }
+                else { ask("pick one (number or path, q to cancel):", "1")? };
+            if matches!(pick.to_lowercase().as_str(), "q" | "quit") {
+                return Err("cancelled; no SDK was generated".into());
+            }
+            match install_choice(&pick, &installs) {
+                Ok(path) => path,
+                Err(error) => { ui.error(&error); continue; }
+            }
+        };
+        match gen::resolve_install(&picked) {
+            Ok(root) => break root.display().to_string(),
+            Err(error) if installs.len() == 1 => return Err(error),
+            Err(error) => ui.error(&error),
         }
     };
+    ui.info(&format!("install: {}", ui.value(&install)));
     println!();
-    gen::Args {
+    Ok(gen::Args {
         install: Some(install),
         out: "sdk.hpp".to_string(),
         filter: None,
-        force: true,
+        force: false,
         watch: false,
         interval: 5,
         include_helpers: false,
         format: "hpp".to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wizard_accepts_copy_as_path_and_validates_choices() {
+        let installs = vec![std::path::PathBuf::from("first"), std::path::PathBuf::from("second")];
+        assert_eq!(install_choice("2", &installs).unwrap(), installs[1]);
+        assert!(install_choice("0", &installs).is_err());
+        assert!(install_choice("3", &installs).is_err());
+        assert!(install_choice("  ", &[]).is_err());
+        assert!(install_choice("\"\"", &[]).is_err());
+        assert_eq!(install_choice("  \"C:\\Games\\Azur Promilia\"  ", &[]).unwrap(),
+            std::path::PathBuf::from("C:\\Games\\Azur Promilia"));
     }
 }
 
@@ -114,7 +168,8 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let interactive = argv.is_empty() && std::io::stdin().is_terminal();
     let no_color = std::env::var("NO_COLOR").is_ok();
-    let ui = Ui::new(!no_color, false);
+    let color = !no_color && std::io::stdout().is_terminal();
+    let ui = Ui::new(color, false);
 
     if argv.is_empty() && !interactive {
         // no args, no console input: plain usage
@@ -122,7 +177,7 @@ fn main() {
         std::process::exit(2);
     }
 
-    if argv.first().map(|a| a == "-h" || a == "--help" || a == "help").unwrap_or(false) {
+    if argv.first().is_some_and(|a| a == "help") || argv.iter().any(|a| a == "-h" || a == "--help") {
         println!("{}", cli::usage());
         return;
     }
@@ -155,9 +210,16 @@ fn main() {
     }
 
     let (a, quiet) = if interactive {
-        (wizard(&ui), false)
+        match wizard(&ui) {
+            Ok(args) => (args, false),
+            Err(error) => {
+                ui.error(&error);
+                pause();
+                std::process::exit(2);
+            }
+        }
     } else {
-        match parse_args() {
+        match parse_args(&argv) {
             Ok(v) => v,
             Err(e) => {
                 ui.error(&e);
@@ -165,20 +227,20 @@ fn main() {
             }
         }
     };
-    let ui = Ui::new(!no_color, quiet);
+    let ui = Ui::new(color, quiet);
 
     if a.watch {
         ui.banner(VERSION);
         gen::watch(&a, &ui, VERSION);
     }
 
-    ui.banner(VERSION);
+    if !interactive { ui.banner(VERSION); }
     let code = match gen::run(&a, &ui, VERSION) {
         Ok(_) => 0,
         Err(e) => {
             ui.error(&e);
             println!();
-            ui.info("troubleshooting: check the install dir, or run `azursdk detect`");
+            ui.info("check the game folder and output permissions; run `azursdk detect` or `azursdk --help`");
             1
         }
     };
@@ -188,4 +250,3 @@ fn main() {
     }
     std::process::exit(code);
 }
-

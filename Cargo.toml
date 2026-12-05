@@ -1,10 +1,10 @@
 [package]
 name = "azursdk"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Azur Promilia IL2CPP SDK generator + metadata/offset dumper"
 license = "MIT"
-repository = "https://github.com/ahbabahsb01-bot/azurSDK"
+repository = "https://github.com/ahbabahsb01/azurSDK"
 build = "build.rs"
 
 [lib]

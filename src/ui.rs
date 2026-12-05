@@ -30,7 +30,7 @@ impl Ui {
     }
 
     pub fn accent(&self, s: &str) -> String {
-        self.paint("95", s)
+        self.paint("38;2;255;128;82", s)
     }
     pub fn dim(&self, s: &str) -> String {
         self.paint("90", s)
@@ -161,13 +161,15 @@ impl Ui {
             return;
         }
         println!();
+        let size = if size > 0 { format!("  {}", self.dim(&bytes(size))) } else { String::new() };
+        let count = if structs > 0 { format!("  {} structs", thousands(structs)) } else { String::new() };
         println!(
-            "  {} {}  →  {}  {}  {} structs",
+            "  {} {}  →  {}{}{}",
             self.ok("done"),
             self.dim(&duration(dt)),
             self.bold(out),
-            self.dim(&bytes(size)),
-            thousands(structs)
+            size,
+            count
         );
     }
 }

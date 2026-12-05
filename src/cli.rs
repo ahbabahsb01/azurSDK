@@ -7,14 +7,30 @@ use std::path::{Path, PathBuf};
 pub type Res<T> = Result<T, String>;
 
 pub fn usage() -> String {
-    "\
-azursdk <command> [args] -- IL2CPP SDK generator + metadata/offset workbench
+    r#"azursdk <command> [args] -- IL2CPP SDK generator + metadata/offset workbench
 
-Generator (install dir auto-detected; override with --install or AZUP_GAME_DIR):
-  azursdk <out.hpp> [--force] [--watch] [--interval s] [--filter s] [--helpers]
+Getting started (PowerShell: use .\azursdk.exe instead of azursdk):
+  azursdk                              guided setup; writes sdk.hpp
+  azursdk detect                       list detected game folders
+  azursdk sdk.hpp                       generate a C++17 header
+  azursdk --install "C:\Games\Azur Promilia" sdk.hpp
+
+Generator (optional gen prefix; AZUP_GAME_DIR also sets the game folder):
+  azursdk [gen] <output> [options]
+  --install <dir> / --game-dir <dir>     choose one game installation
+  --format hpp|json|web                 header (default), JSON, or web data folder
+  --filter <text>                       include matching type/namespace names
+  --helpers                            include generated helper types
+  --force                              regenerate even when up to date
+  --watch --interval <seconds>          check for updates; Ctrl+C to stop (default: 5s)
+  --quiet                              print only the absolute output path on success
+  -h / --help                          show this help without generating files
+
+Output paths are relative to the current working folder. The final message shows
+the full location. Unchanged output is reused only when its files and options match.
 
 Workbench:
-  info    [--game-dir <dir>]            build id, engine version, module hashes, ACE surface
+  info    --game-dir <dir>              build id, engine version, module hashes, ACE surface
   pe      <module.dll>                  PE sections, image base, export summary
   exports <module.dll> [substr]         list exports (default: il2cpp_*)
   meta    <global-metadata.dat>         classify + container/entropy report
@@ -30,7 +46,7 @@ Workbench:
   find    <meta> <GameAssembly.dll> <query>          quick RVA/offset lookup
   rt      --exe <name.exe> [--module M] attach read-only, print module base+size
 
-Exit codes: 0 ok, 2 usage, 3 not found, 4 unsupported/format, 1 io/other."
+Exit codes: 0 ok, 2 usage, 3 not found, 4 unsupported/format, 1 io/other."#
         .to_string()
 }
 
@@ -46,6 +62,18 @@ fn arg_after(args: &[String], key: &str) -> Option<String> {
 
 fn read_file(p: &Path) -> Res<Vec<u8>> {
     std::fs::read(p).map_err(|e| format!("read {}: {e}", p.display()))
+}
+
+fn write_file(p: &Path, data: impl AsRef<[u8]>) -> Res<()> {
+    std::fs::write(p, data).map_err(|e| format!("write {}: {e}", p.display()))
+}
+
+#[test]
+fn failed_output_write_reports_its_destination() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let error = write_file(path, "cannot overwrite a directory").unwrap_err();
+    assert!(error.starts_with("write "));
+    assert!(error.contains(&path.display().to_string()));
 }
 
 fn cmd_info(args: &[String]) -> Res<i32> {
@@ -370,7 +398,7 @@ fn cmd_crack(args: &[String]) -> Res<i32> {
     let raw = read_file(&metapath)?;
     let dec = vm::decrypt(&raw, &dll)?;
     let out_meta = Path::new(&out).join("global-metadata.decrypted.dat");
-    std::fs::write(&out_meta, &dec).map_err(|e| format!("write dec: {e}"))?;
+    write_file(&out_meta, &dec)?;
     println!("decrypted -> {} ({} bytes)", out_meta.display(), dec.len());
 
     let md = il2cpp::Metadata::from_bytes(dec)?;
@@ -378,7 +406,7 @@ fn cmd_crack(args: &[String]) -> Res<i32> {
 
     let mut ty = String::new();
     md.dump_types(&mut ty)?;
-    std::fs::write(Path::new(&out).join("types.txt"), &ty).ok();
+    write_file(&Path::new(&out).join("types.txt"), &ty)?;
     println!("types: {} lines", ty.lines().count());
 
     let fields = offsets::field_offsets(&md, &dll, filter.as_deref())?;
@@ -386,7 +414,7 @@ fn cmd_crack(args: &[String]) -> Res<i32> {
     for f in &fields {
         ft.push_str(&format!("0x{:04X}\t{}::{}\t{}\n", f.offset, f.type_name, f.field_name, f.field_type));
     }
-    std::fs::write(Path::new(&out).join("fields.tsv"), &ft).ok();
+    write_file(&Path::new(&out).join("fields.tsv"), &ft)?;
     println!("fields: {}", fields.len());
 
     let methods = offsets::resolve_method_rvas(&md, &dll, filter.as_deref())?;
@@ -397,12 +425,12 @@ fn cmd_crack(args: &[String]) -> Res<i32> {
             m.rva, m.type_name, m.method_name, m.params.join(", "), m.return_type
         ));
     }
-    std::fs::write(Path::new(&out).join("methods.tsv"), &mt).ok();
+    write_file(&Path::new(&out).join("methods.tsv"), &mt)?;
     println!("methods: {}", methods.len());
 
     if want_cs {
         let cs = cs_string(&md, &dll, &fields, &methods)?;
-        std::fs::write(Path::new(&out).join("dump.cs"), &cs).ok();
+        write_file(&Path::new(&out).join("dump.cs"), &cs)?;
         println!("cs: {} bytes", cs.len());
     }
     Ok(0)
