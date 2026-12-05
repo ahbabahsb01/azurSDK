@@ -1,6 +1,7 @@
-// azup-dumper library: IL2CPP metadata parsing, VM decrypt, offset/RVA resolution,
-// and SDK generation. The `azurSDK` app depends on this crate.
+// azurSDK library: IL2CPP metadata parsing, VM decrypt, offset/RVA resolution,
+// SDK generation, and the dumper/workbench CLI commands behind `azursdk`.
 
+pub mod cli;
 pub mod il2cpp;
 pub mod meta;
 pub mod offsets;

@@ -3,7 +3,7 @@
 <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=8B5CF6&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
 
 <p>
-  <img src="https://img.shields.io/badge/Rust-0.2.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
+  <img src="https://img.shields.io/badge/Rust-0.3.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
   <img src="https://img.shields.io/badge/IL2CPP-v31-8B5CF6?style=for-the-badge" alt="IL2CPP v31" />
   <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows" alt="Windows" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
@@ -15,24 +15,25 @@
 
 ## What it does
 
-`azurSDK` turns a live Azur Promilia install into a ready-to-include C++17 header:
+One binary. It finds your Azur Promilia install on its own, then turns it into a
+ready-to-include C++17 header:
 
+- **auto-detects** the install across every fixed drive (`YostarGames` layouts),
+  or takes `--install <dir>` / `AZUP_GAME_DIR`,
 - **decrypts** `global-metadata.dat` in-process -- the VM op table is re-derived from `GameAssembly.dll` machine code, nothing hardcoded,
 - **resolves** field offsets and method RVAs straight from the module,
 - **emits** one `struct` per type with `off_*` / `fn_*` constants,
 - **detects updates** -- a manifest of build id + hashes means a patched client is regenerated automatically.
 
 ```text
-game-dir ──► find metadata + GameAssembly.dll
-              │
-              ▼
-        VM decrypt (ops re-derived per build)
-              │
-              ▼
-        metadata tables (self-calibrated strides)
-              │
-              ▼
-        sdk.hpp  +  sdk.hpp.manifest ──► skip if unchanged / rebuild if patched
+install dir (auto-detected)
+   │  find global-metadata.dat + GameAssembly.dll
+   ▼
+VM decrypt (ops re-derived per build)
+   ▼
+metadata tables (self-calibrated strides)
+   ▼
+sdk.hpp  +  sdk.hpp.manifest ──► skip if unchanged / rebuild if patched
 ```
 
 ## Quick start
@@ -40,14 +41,14 @@ game-dir ──► find metadata + GameAssembly.dll
 ```sh
 cargo build --release
 
-# generate (decrypt + dump) from an install directory
-azursdk "C:/YostarGames/AZUPRO_JP" sdk.hpp
+# auto-detect the install and generate
+azursdk sdk.hpp
 
-# filter to a namespace or type substring
-azursdk "C:/YostarGames/AZUPRO_JP" player.hpp --filter Player
+# explicit install dir, filtered to a namespace or type substring
+azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
 
 # regenerate whenever the game patches
-azursdk "C:/YostarGames/AZUPRO_JP" sdk.hpp --watch --interval 30
+azursdk sdk.hpp --watch --interval 30
 ```
 
 Then in your module:
@@ -60,10 +61,26 @@ using update_fn = void(__fastcall*)(void* self, float dt);
 auto update = reinterpret_cast<update_fn>(base + sdk::Azur_Gameplay_PlayerModule_BasePlayerController::fn_Update);
 ```
 
+## Workbench commands
+
+The same binary carries the dumper:
+
+```text
+info  pe  exports  meta  decode  decrypt  types  strings  dump
+methods  fields  cs  crack  find  rt  help
+```
+
+`azursdk help` lists them. Highlights:
+
+- `azursdk info` -- build id, module hashes, anti-cheat surface of the detected install
+- `azursdk crack <game-dir> <out-dir> --cs` -- full pipeline: decrypt + types + fields + methods + dump.cs
+- `azursdk find <meta> <GameAssembly.dll> <query>` -- quick RVA/offset lookup
+- `azursdk rt --exe AzurPromiliaJP.exe` -- attach read-only to the running game
+
 ## How the metadata is cracked
 
 The client ships a custom container (`0x1357FEDA`) wrapping a per-build VM transform.
-`azup-dumper` locates the dispatcher in `GameAssembly.dll`, decodes each opcode's
+`azursdk` locates the dispatcher in `GameAssembly.dll`, decodes each opcode's
 handler, and replays the 64-byte program over every chunk -- key and bytecode come
 from the file header, so the whole thing re-derives itself after every patch.
 
@@ -75,29 +92,19 @@ SWAP     swap(buf[p], buf[q])
 SUBDEC   r = buf[q]-1 ; buf[p] -= r ; buf[q] = r
 ```
 
-## Companion: `azup-dumper`
-
-```
-info  decrypt  meta  methods  fields  cs  crack  find  sdk  rt  types  strings  dump  pe  exports  decode
-```
-
-`info` reports the build id, module hashes and anti-cheat surface; `crack` runs the
-whole pipeline into an output folder; `rt` attaches read-only to the running game.
-
 ## Project layout
 
 ```
 src/
+  cli.rs      workbench commands (info/decrypt/methods/fields/cs/crack/find/rt)
   il2cpp.rs   metadata tables + self-calibration
   vm.rs       per-build VM decrypt
   offsets.rs  field offsets / method RVAs from the module
   sdk.rs      C++ header generator
-  pe.rs       minimal PE reader      meta.rs   container classification
-  runtime.rs  read-only process reader  sha256.rs  build fingerprints
-  bin/
-    azursdk.rs     CLI + update detection
-    azup-dumper.rs workbench CLI
-    calib.rs       table-layout diagnostics
+  pe.rs       minimal PE reader        meta.rs   container classification
+  runtime.rs  read-only process reader sha256.rs  build fingerprints
+  bin/azursdk.rs  entry point: auto-detect, generate, update detection, dispatch
+tools/calib.rs    table-layout diagnostics (not part of the build)
 ```
 
 <div align="center">

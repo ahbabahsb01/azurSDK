@@ -1,25 +1,24 @@
-// azursdk -- generate an IL2CPP SDK header (C++17) for Azur Promilia, and detect
-// game updates so the header is regenerated whenever the client patches.
+// azursdk -- IL2CPP SDK generator for Azur Promilia, and the metadata/offset
+// workbench behind it. One binary:
 //
-//   azursdk <global-metadata.dat> <GameAssembly.dll> <out.hpp> [--filter substr]
-//   azursdk <game-dir> <out.hpp> [--force] [--filter substr]
-//   azursdk <game-dir> <out.hpp> --watch [--interval secs] [--filter substr]
+//   azursdk [--install <dir>] <out.hpp> [--force] [--watch] [--filter s]
+//   azursdk gen  [--install <dir>] <out.hpp> [--force] [--watch] [--filter s]
+//   azursdk <command> ...                 dumper/workbench commands (see `azursdk help`)
 //
-// In game-dir mode the metadata is decrypted in-process (the VM transform is
-// re-derived from GameAssembly.dll), so no external decrypt step is needed. The
-// generated header records a manifest (metadata hash + module hash + build id);
-// on the next run the manifest is compared and generation is skipped when the
-// game has not changed, or redone automatically when it has.
+// The install directory is auto-detected when --install is omitted: common
+// YostarGames locations on every fixed drive are probed for
+// GameAssembly.dll + global-metadata.dat.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use azup_dumper::cli;
 use azup_dumper::{il2cpp, meta, pe, sdk, sha256, vm};
 
 type Res<T> = Result<T, String>;
 
 struct Args {
-    input: String,
+    install: Option<String>,
     out: String,
     filter: Option<String>,
     force: bool,
@@ -28,9 +27,75 @@ struct Args {
     include_helpers: bool,
 }
 
+/// Candidate roots for an Azur Promilia install, in priority order.
+fn install_candidates() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !roots.contains(&p) {
+            roots.push(p);
+        }
+    };
+    if let Ok(dir) = std::env::var("AZUP_GAME_DIR") {
+        if !dir.is_empty() {
+            push(PathBuf::from(dir));
+        }
+    }
+    #[cfg(windows)]
+    for letter in b'C'..=b'Z' {
+        let drive = format!("{}:\\", letter as char);
+        if !Path::new(&drive).exists() {
+            continue;
+        }
+        for sub in ["YostarGames", "Program Files\\YostarGames", "Program Files (x86)\\YostarGames"] {
+            push(Path::new(&drive).join(sub));
+        }
+    }
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok();
+    if let Some(h) = home {
+        push(PathBuf::from(&h).join("AppData/Local/YostarGames"));
+        push(PathBuf::from(&h).join("YostarGames"));
+    }
+    roots
+}
+
+/// A directory is an install root when it (or a descendant) holds both files.
+fn is_install(dir: &Path) -> bool {
+    cli::find_file(dir, "GameAssembly.dll", 5).is_some()
+        && cli::find_file(dir, "global-metadata.dat", 7).is_some()
+}
+
+pub fn detect_install() -> Option<PathBuf> {
+    for root in install_candidates() {
+        if !root.exists() {
+            continue;
+        }
+        if is_install(&root) {
+            return Some(root);
+        }
+        // <root>/<tag>/ layout: try each subdirectory as its own install root.
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() && is_install(&p) {
+                    return Some(p);
+                }
+            }
+            // Also accept a root holding exactly one game folder, e.g. YostarGames/AZUPRO_JP.
+            let dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+                .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+                .unwrap_or_default();
+            if dirs.len() == 1 && is_install(&dirs[0]) {
+                return Some(dirs[0].clone());
+            }
+        }
+    }
+    None
+}
+
 fn parse_args() -> Res<Args> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut pos: Vec<String> = Vec::new();
+    let mut install = None;
     let mut filter = None;
     let mut force = false;
     let mut watch = false;
@@ -39,6 +104,7 @@ fn parse_args() -> Res<Args> {
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         match x.as_str() {
+            "--install" | "--game-dir" => install = it.next().cloned(),
             "--filter" => filter = it.next().cloned(),
             "--force" => force = true,
             "--watch" => watch = true,
@@ -50,32 +116,13 @@ fn parse_args() -> Res<Args> {
             other => pos.push(other.to_string()),
         }
     }
-    if pos.len() < 2 {
-        return Err("usage: azursdk <metadata> <GameAssembly.dll> <out.hpp> | <game-dir> <out.hpp> [--force] [--watch] [--filter s]".into());
+    if pos.first().map(|p| p == "gen").unwrap_or(false) {
+        pos.remove(0);
     }
-    let input = if pos.len() >= 3 { format!("{}|{}", pos[0], pos[1]) } else { pos[0].clone() };
-    let out = if pos.len() >= 3 { pos[2].clone() } else { pos[1].clone() };
-    Ok(Args { input, out, filter, force, watch, interval, include_helpers })
-}
-
-fn find_file(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
-    let direct = dir.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if depth == 0 {
-        return None;
-    }
-    let rd = std::fs::read_dir(dir).ok()?;
-    for e in rd.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            if let Some(f) = find_file(&p, name, depth - 1) {
-                return Some(f);
-            }
-        }
-    }
-    None
+    let out = pos.first().cloned().ok_or(
+        "usage: azursdk [--install <dir>] <out.hpp> [--force] [--watch] [--filter s] | azursdk <command> ...",
+    )?;
+    Ok(Args { install, out, filter, force, watch, interval, include_helpers })
 }
 
 fn json_str(s: &str, key: &str) -> Option<String> {
@@ -99,31 +146,27 @@ fn key_val(s: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Fingerprint the install: build id from the launcher config / boot.config plus
-/// the hashes of the two files whose content actually drives the SDK.
 struct Fingerprint {
     build_id: String,
     metadata_sha: String,
     module_sha: String,
 }
 
-fn fingerprint(game_dir: Option<&Path>, metadata: &[u8], dll: &[u8]) -> Fingerprint {
+fn fingerprint(game_dir: &Path, metadata: &[u8], dll: &[u8]) -> Fingerprint {
     let mut build_id = String::new();
-    if let Some(root) = game_dir {
-        if let Some(cfg) = find_file(root, "game-launcher-config.json", 4) {
-            if let Ok(s) = std::fs::read_to_string(&cfg) {
-                for k in ["tag", "version", "vc"] {
-                    if let Some(v) = json_str(&s, k) {
-                        build_id.push_str(&format!("{k}={v};"));
-                    }
+    if let Some(cfg) = cli::find_file(game_dir, "game-launcher-config.json", 4) {
+        if let Ok(s) = std::fs::read_to_string(&cfg) {
+            for k in ["tag", "version", "vc"] {
+                if let Some(v) = json_str(&s, k) {
+                    build_id.push_str(&format!("{k}={v};"));
                 }
             }
         }
-        if let Some(boot) = find_file(root, "boot.config", 5) {
-            if let Ok(s) = std::fs::read_to_string(&boot) {
-                if let Some(g) = key_val(&s, "build-guid") {
-                    build_id.push_str(&format!("guid={g};"));
-                }
+    }
+    if let Some(boot) = cli::find_file(game_dir, "boot.config", 5) {
+        if let Ok(s) = std::fs::read_to_string(&boot) {
+            if let Some(g) = key_val(&s, "build-guid") {
+                build_id.push_str(&format!("guid={g};"));
             }
         }
     }
@@ -165,22 +208,17 @@ fn write_manifest(out: &str, fp: &Fingerprint) -> Res<()> {
     std::fs::write(manifest_path(out), body).map_err(|e| format!("write manifest: {e}"))
 }
 
-/// Resolve metadata + module from either an explicit pair or a game-dir tree.
-fn load_inputs(input: &str) -> Res<(Option<PathBuf>, Vec<u8>, Vec<u8>)> {
-    if let Some((meta_p, dll_p)) = input.split_once('|') {
-        let metadata = std::fs::read(meta_p).map_err(|e| format!("read {meta_p}: {e}"))?;
-        let dll = std::fs::read(dll_p).map_err(|e| format!("read {dll_p}: {e}"))?;
-        return Ok((None, metadata, dll));
-    }
-    let root = Path::new(input);
-    let dll_p = find_file(root, "GameAssembly.dll", 5).ok_or("GameAssembly.dll not found")?;
-    let meta_p = find_file(root, "global-metadata.dat", 7).ok_or("global-metadata.dat not found")?;
+fn load_install(dir: &str) -> Res<(PathBuf, Vec<u8>, Vec<u8>)> {
+    let root = PathBuf::from(dir);
+    let dll_p = cli::find_file(&root, "GameAssembly.dll", 5)
+        .ok_or_else(|| format!("GameAssembly.dll not found under {dir}"))?;
+    let meta_p = cli::find_file(&root, "global-metadata.dat", 7)
+        .ok_or_else(|| format!("global-metadata.dat not found under {dir}"))?;
     let metadata = std::fs::read(&meta_p).map_err(|e| format!("read {}: {e}", meta_p.display()))?;
     let dll = std::fs::read(&dll_p).map_err(|e| format!("read {}: {e}", dll_p.display()))?;
-    Ok((Some(root.to_path_buf()), metadata, dll))
+    Ok((root, metadata, dll))
 }
 
-/// Decrypt the container when needed; stock blobs pass through untouched.
 fn ensure_decrypted(metadata: Vec<u8>, dll: &pe::Pe) -> Res<Vec<u8>> {
     match meta::classify(&metadata) {
         meta::Kind::Stock { .. } => Ok(metadata),
@@ -191,9 +229,15 @@ fn ensure_decrypted(metadata: Vec<u8>, dll: &pe::Pe) -> Res<Vec<u8>> {
 }
 
 fn run_once(a: &Args) -> Res<bool> {
-    let (game_root, metadata_raw, dll_bytes) = load_inputs(&a.input)?;
+    let dir = match &a.install {
+        Some(d) => PathBuf::from(d),
+        None => detect_install().ok_or(
+            "no Azur Promilia install found (set AZUP_GAME_DIR or pass --install <dir>)",
+        )?,
+    };
+    let (root, metadata_raw, dll_bytes) = load_install(&dir.to_string_lossy())?;
     let dll = pe::Pe::from_bytes(dll_bytes.clone())?;
-    let fp = fingerprint(game_root.as_deref(), &metadata_raw, &dll_bytes);
+    let fp = fingerprint(&root, &metadata_raw, &dll_bytes);
 
     if !a.force && !a.watch && manifest_matches(&a.out, &fp) {
         println!(
@@ -210,16 +254,39 @@ fn run_once(a: &Args) -> Res<bool> {
     std::fs::write(&a.out, &out).map_err(|e| format!("write {}: {e}", a.out))?;
     write_manifest(&a.out, &fp)?;
     println!(
-        "wrote {} ({} bytes, {} structs)  build {}",
+        "wrote {} ({} bytes, {} structs)  from {}  build {}",
         a.out,
         out.len(),
         out.matches("\nstruct ").count(),
+        root.display(),
         if fp.build_id.is_empty() { "unknown" } else { fp.build_id.trim_end_matches(';') }
     );
     Ok(true)
 }
 
 fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    // Dumper/workbench commands are dispatched first; anything else is generation.
+    const DUMPER: &[&str] = &[
+        "info", "pe", "exports", "meta", "decode", "decrypt", "types", "strings", "dump",
+        "methods", "fields", "cs", "crack", "find", "rt", "help",
+    ];
+    if argv.is_empty() || argv[0] == "-h" || argv[0] == "--help" || argv[0] == "help" {
+        println!("{}", cli::usage());
+        if argv.is_empty() {
+            std::process::exit(2);
+        }
+        return;
+    }
+    if DUMPER.contains(&argv[0].as_str()) {
+        match cli::dispatch(&argv) {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let a = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -236,12 +303,10 @@ fn main() {
             }
         }
     }
-    println!("watching {} every {}s (Ctrl+C to stop)", a.input, a.interval);
+    println!("watching every {}s (Ctrl+C to stop)", a.interval);
     loop {
-        match run_once(&a) {
-            Ok(true) => {}
-            Ok(false) => {}
-            Err(e) => eprintln!("azursdk: {e}"),
+        if let Err(e) = run_once(&a) {
+            eprintln!("azursdk: {e}");
         }
         std::thread::sleep(Duration::from_secs(a.interval.max(1)));
     }

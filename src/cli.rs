@@ -1,18 +1,20 @@
-// azup-dumper — Azur Promilia IL2CPP offset dumper / metadata workbench.
-// VELVET-ANVIL lab tool. C++ style: intent-named, snake_case, errors as values.
+// Azur Promilia IL2CPP offset dumper / metadata workbench (library half of the CLI).
 
-use azup_dumper::sdk;
-use azup_dumper::{il2cpp, meta, offsets, pe, runtime, sha256, vm};
+use crate::{il2cpp, meta, offsets, pe, runtime, sha256, vm};
 
 use std::path::{Path, PathBuf};
 
-type Res<T> = Result<T, String>;
+pub type Res<T> = Result<T, String>;
 
-fn usage() -> String {
+pub fn usage() -> String {
     "\
-azup-dumper <command> [args]
+azursdk <command> [args] -- IL2CPP SDK generator + metadata/offset workbench
 
-  info    --game-dir <dir>              build id, engine version, module hashes, ACE surface
+Generator (install dir auto-detected; override with --install or AZUP_GAME_DIR):
+  azursdk <out.hpp> [--force] [--watch] [--interval s] [--filter s] [--helpers]
+
+Workbench:
+  info    [--game-dir <dir>]            build id, engine version, module hashes, ACE surface
   pe      <module.dll>                  PE sections, image base, export summary
   exports <module.dll> [substr]         list exports (default: il2cpp_*)
   meta    <global-metadata.dat>         classify + container/entropy report
@@ -26,7 +28,6 @@ azup-dumper <command> [args]
   cs      <meta> <GameAssembly.dll> [out.cs] [--filter s]  combined C#-style dump
   crack   <game-dir> <out-dir> [--filter s] [--cs]  full pipeline (decrypt+dumps)
   find    <meta> <GameAssembly.dll> <query>          quick RVA/offset lookup
-  sdk     <meta> <GameAssembly.dll> [out.hpp] [--filter s]  C++ SDK header
   rt      --exe <name.exe> [--module M] attach read-only, print module base+size
 
 Exit codes: 0 ok, 2 usage, 3 not found, 4 unsupported/format, 1 io/other."
@@ -509,37 +510,7 @@ fn cmd_find(args: &[String]) -> Res<i32> {
 }
 
 
-fn cmd_sdk(args: &[String]) -> Res<i32> {
-    let mut pos: Vec<&String> = Vec::new();
-    let mut filter: Option<String> = None;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--filter" {
-            filter = it.next().cloned();
-        } else if a.starts_with("--") {
-        } else {
-            pos.push(a);
-        }
-    }
-    if pos.len() < 2 {
-        return Err("usage: sdk <metadata> <GameAssembly.dll> [out.hpp] [--filter s]".into());
-    }
-    let data = read_file(Path::new(pos[0]))?;
-    let md = il2cpp::Metadata::from_bytes(data)?;
-    let dll = pe::Pe::open(pos[1])?;
-    let out = sdk::generate(&md, &dll, filter.as_deref())?;
-    match pos.get(2) {
-        Some(p) => {
-            std::fs::write(p.as_str(), &out).map_err(|e| format!("write {p}: {e}"))?;
-            eprintln!("wrote SDK -> {p} ({} bytes)", out.len());
-        }
-        None => print!("{out}"),
-    }
-    Ok(0)
-}
-
-fn cmd_rt(args: &[String]) -> Res<i32> {
-    let exe = arg_after(args, "--exe").unwrap_or_else(|| "AzurPromiliaJP.exe".to_string());
+fn cmd_rt(args: &[String]) -> Res<i32> {    let exe = arg_after(args, "--exe").unwrap_or_else(|| "AzurPromiliaJP.exe".to_string());
     let module = arg_after(args, "--module").unwrap_or_else(|| "GameAssembly.dll".to_string());
     let proc = runtime::Process::open(&exe)?;
     println!("attached to {exe} (pid {})", proc.pid);
@@ -557,7 +528,7 @@ fn cmd_rt(args: &[String]) -> Res<i32> {
     Ok(0)
 }
 
-fn find_file(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+pub fn find_file(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
     let direct = dir.join(name);
     if direct.is_file() {
         return Some(direct);
@@ -591,7 +562,7 @@ fn json_str(s: &str, key: &str) -> Option<String> {
     }
 }
 
-fn key_val(s: &str, key: &str) -> Option<String> {
+pub fn key_val(s: &str, key: &str) -> Option<String> {
     for line in s.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix(&format!("{key}=")) {
@@ -601,15 +572,11 @@ fn key_val(s: &str, key: &str) -> Option<String> {
     None
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        println!("{}", usage());
-        std::process::exit(if args.is_empty() { 2 } else { 0 });
-    }
+/// Dispatch a dumper/workbench command (`argv[0]` is the command name).
+pub fn dispatch(args: &[String]) -> Res<i32> {
     let cmd = args[0].as_str();
     let rest = &args[1..];
-    let result = match cmd {
+    match cmd {
         "info" => cmd_info(rest),
         "pe" => cmd_pe(rest),
         "exports" => cmd_exports(rest),
@@ -624,18 +591,11 @@ fn main() {
         "cs" => cmd_cs(rest),
         "crack" => cmd_crack(rest),
         "find" => cmd_find(rest),
-        "sdk" => cmd_sdk(rest),
         "rt" => cmd_rt(rest),
-        other => {
-            eprintln!("unknown command: {other}\n\n{}", usage());
-            std::process::exit(2);
+        "help" => {
+            println!("{}", usage());
+            Ok(0)
         }
-    };
-    match result {
-        Ok(code) => std::process::exit(code),
-        Err(e) => {
-            eprintln!("error: {e}");
-            std::process::exit(1);
-        }
+        other => Err(format!("unknown command: {other}")),
     }
 }
