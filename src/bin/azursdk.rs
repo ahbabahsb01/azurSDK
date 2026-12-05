@@ -46,7 +46,13 @@ fn install_candidates() -> Vec<PathBuf> {
         if !Path::new(&drive).exists() {
             continue;
         }
-        for sub in ["YostarGames", "Program Files\\YostarGames", "Program Files (x86)\\YostarGames"] {
+        for sub in [
+            "YostarGames",
+            "Program Files\\YostarGames",
+            "Program Files (x86)\\YostarGames",
+            "Games\\YostarGames",
+            "SteamLibrary\\steamapps\\common",
+        ] {
             push(Path::new(&drive).join(sub));
         }
     }
@@ -58,38 +64,86 @@ fn install_candidates() -> Vec<PathBuf> {
     roots
 }
 
-/// A directory is an install root when it (or a descendant) holds both files.
-fn is_install(dir: &Path) -> bool {
-    cli::find_file(dir, "GameAssembly.dll", 5).is_some()
-        && cli::find_file(dir, "global-metadata.dat", 7).is_some()
+/// True when `dir` holds an entry (file or folder) whose name contains `needle`.
+fn has_entry(dir: &Path, needle: &str) -> bool {
+    std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.contains(needle)
+            })
+        })
+        .unwrap_or(false)
 }
 
-pub fn detect_install() -> Option<PathBuf> {
+/// A directory is an Azur Promilia install root when it (or a descendant) holds
+/// the game's own markers: AzurPromilia*.exe / AzurPromilia*_Data next to the
+/// IL2CPP files. Matching only on GameAssembly.dll would pick up any Unity game.
+fn is_install(dir: &Path) -> bool {
+    let Some(dll) = cli::find_file(dir, "GameAssembly.dll", 5) else {
+        return false;
+    };
+    let Some(root) = dll.parent() else {
+        return false;
+    };
+    cli::find_file(root, "global-metadata.dat", 7).is_some()
+        && (has_entry(root, "AzurPromilia") || has_entry(root, "AZUPRO"))
+}
+
+/// Every distinct install found on this machine, de-duplicated by the directory
+/// holding GameAssembly.dll (users can have several clients / regions installed).
+pub fn detect_installs() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut consider = |p: PathBuf| {
+        let key = cli::find_file(&p, "GameAssembly.dll", 5)
+            .map(|dll| dll.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| p.clone()))
+            .unwrap_or_else(|| p.clone());
+        if !found.iter().any(|f| {
+            cli::find_file(f, "GameAssembly.dll", 5)
+                .and_then(|d| d.parent().map(|x| x.to_path_buf()))
+                == Some(key.clone())
+        }) {
+            found.push(p);
+        }
+    };
     for root in install_candidates() {
         if !root.exists() {
             continue;
         }
         if is_install(&root) {
-            return Some(root);
+            consider(root);
+            continue;
         }
-        // <root>/<tag>/ layout: try each subdirectory as its own install root.
         if let Ok(rd) = std::fs::read_dir(&root) {
             for e in rd.flatten() {
                 let p = e.path();
                 if p.is_dir() && is_install(&p) {
-                    return Some(p);
+                    consider(p);
                 }
-            }
-            // Also accept a root holding exactly one game folder, e.g. YostarGames/AZUPRO_JP.
-            let dirs: Vec<PathBuf> = std::fs::read_dir(&root)
-                .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
-                .unwrap_or_default();
-            if dirs.len() == 1 && is_install(&dirs[0]) {
-                return Some(dirs[0].clone());
             }
         }
     }
-    None
+    found
+}
+
+/// Pick one install: the only one, the first when several exist, or None.
+pub fn detect_install() -> Option<PathBuf> {
+    let all = detect_installs();
+    match all.len() {
+        0 => None,
+        1 => Some(all.into_iter().next().unwrap()),
+        _ => {
+            let first = all[0].clone();
+            let rest: Vec<String> = all.iter().skip(1).map(|p| p.display().to_string()).collect();
+            eprintln!(
+                "warning: {} installs found; using {}\n  other: {}\n  pick one with --install <dir>",
+                all.len(),
+                first.display(),
+                rest.join(", ")
+            );
+            Some(first)
+        }
+    }
 }
 
 fn parse_args() -> Res<Args> {
@@ -286,6 +340,17 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+    if argv[0] == "detect" {
+        let all = detect_installs();
+        if all.is_empty() {
+            println!("no Azur Promilia install found (set AZUP_GAME_DIR or pass --install <dir>)");
+            std::process::exit(3);
+        }
+        for p in &all {
+            println!("{}", p.display());
+        }
+        return;
     }
     let a = match parse_args() {
         Ok(a) => a,
