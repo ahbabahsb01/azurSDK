@@ -220,6 +220,15 @@ fn apply(buf: &mut [u8], op: &Op, key: &[u8]) {
 }
 
 pub fn decrypt(meta: &[u8], dll: &Pe) -> Res<Vec<u8>> {
+    decrypt_with(meta, dll, &mut |_, _| {})
+}
+
+/// Same as [`decrypt`] but reports chunk progress through `on_progress(done, total)`.
+pub fn decrypt_with(
+    meta: &[u8],
+    dll: &Pe,
+    on_progress: &mut dyn FnMut(usize, usize),
+) -> Res<Vec<u8>> {
     if meta.len() < KEY_OFF + KEY_LEN {
         return Err("metadata too small".into());
     }
@@ -263,12 +272,18 @@ pub fn decrypt(meta: &[u8], dll: &Pe) -> Res<Vec<u8>> {
         }
         let mut body = meta[header..header + enc].to_vec();
         let mut off = 0usize;
+        let total_chunks = (enc + CHUNK - 1) / CHUNK;
+        let mut chunks = 0usize;
         while off < enc {
             let size = CHUNK.min(enc - off);
             for op in &ops {
                 apply(&mut body[off..off + size], op, &key);
             }
             off += size;
+            chunks += 1;
+            if chunks % 256 == 0 || chunks == total_chunks {
+                on_progress(chunks, total_chunks);
+            }
         }
         if body.len() >= 8 && &body[..8] == WRAPPER {
             return Ok(body[8..].to_vec());

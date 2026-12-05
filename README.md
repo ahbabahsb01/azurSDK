@@ -3,7 +3,7 @@
 <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=8B5CF6&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
 
 <p>
-  <img src="https://img.shields.io/badge/Rust-0.3.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
+  <img src="https://img.shields.io/badge/Rust-0.4.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
   <img src="https://img.shields.io/badge/IL2CPP-v31-8B5CF6?style=for-the-badge" alt="IL2CPP v31" />
   <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows" alt="Windows" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
@@ -39,10 +39,16 @@ sdk.hpp  +  sdk.hpp.manifest ──► skip if unchanged / rebuild if patched
 
 ## Quick start
 
+Just run it with no arguments (or double-click `azursdk.exe`): a wizard asks for
+the install, output file and filter, then runs the dump.
+
 ```sh
 cargo build --release
 
-# auto-detect the install and generate
+# interactive wizard
+azursdk
+
+# or straight to a header (install auto-detected)
 azursdk sdk.hpp
 
 # see what was detected (several clients / regions can coexist)
@@ -54,6 +60,27 @@ azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
 # regenerate whenever the game patches
 azursdk sdk.hpp --watch --interval 30
 ```
+
+Every run prints the dump process stage by stage with timings:
+
+```text
+  azurSDK 0.4.0  · IL2CPP SDK generator for Azur Promilia
+  ─────────────────────────────────────────────────────────────
+
+  [1/7] locate install          F:\YostarGames  1.31s
+  [2/7] read game files         metadata 53.0 MB · GameAssembly 296.7 MB  162ms
+  [3/7] check build             AZUPRO_JP 1.0.2 · changed / new  1.55s
+  [4/7] decrypt metadata (VM)
+        ████████████████████████  100%  868,358 / 868,358
+        53.0 MB decrypted  248ms
+  [5/7] parse metadata          v31 · 53,640 types · 441,653 methods  3ms
+  [6/7] resolve + generate      24,127 structs · filter Player  1.43s
+  [7/7] write header            37.3 MB · sdk.hpp.manifest  0ms
+
+  done  4.70s  →  sdk.hpp  37.3 MB  24,127 structs
+```
+
+Set `NO_COLOR=1` to disable colors; `--quiet` keeps only the essentials.
 
 Then in your module:
 
