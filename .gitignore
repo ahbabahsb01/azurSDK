@@ -1,0 +1,5 @@
+/target
+*.hpp
+*.hpp.manifest
+*.dat
+*.log
