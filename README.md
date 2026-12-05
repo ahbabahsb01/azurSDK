@@ -18,8 +18,9 @@
 One binary. It finds your Azur Promilia install on its own, then turns it into a
 ready-to-include C++17 header:
 
-- **auto-detects** the install across every fixed drive (`YostarGames` layouts),
-  or takes `--install <dir>` / `AZUP_GAME_DIR`,
+- **auto-detects** the install across every fixed drive (`YostarGames` layouts,
+  `SteamLibrary`, `Games/YostarGames`), matching on Azur Promilia's own markers --
+  `azursdk detect` lists every install found -- or takes `--install <dir>` / `AZUP_GAME_DIR`,
 - **decrypts** `global-metadata.dat` in-process -- the VM op table is re-derived from `GameAssembly.dll` machine code, nothing hardcoded,
 - **resolves** field offsets and method RVAs straight from the module,
 - **emits** one `struct` per type with `off_*` / `fn_*` constants,
@@ -43,6 +44,9 @@ cargo build --release
 
 # auto-detect the install and generate
 azursdk sdk.hpp
+
+# see what was detected (several clients / regions can coexist)
+azursdk detect
 
 # explicit install dir, filtered to a namespace or type substring
 azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
