@@ -11,6 +11,8 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
 </p>
 
+<p><a href="https://ahbabahsb01.github.io/azurSDK/"><b>▸ browse the dump online</b></a></p>
+
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0c29,50:302b63,100:24243e&height=120&section=header&text=&fontSize=0" width="100%" />
 
 </div>
@@ -63,6 +65,10 @@ azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
 
 # regenerate whenever the game patches
 azursdk sdk.hpp --watch --interval 30
+
+# other output formats
+azursdk dump.json --format json      # one JSON document
+azursdk docs/data --format web      # index + chunks for the web viewer
 ```
 
 Every run prints the stages with timings:
@@ -95,6 +101,17 @@ uintptr_t base = /* GetModuleHandleA("GameAssembly.dll") */;
 using update_fn = void(__fastcall*)(void* self, float dt);
 auto update = reinterpret_cast<update_fn>(base + sdk::Azur_Gameplay_PlayerModule_BasePlayerController::fn_Update);
 ```
+
+## Output formats
+
+| `--format` | output | use |
+|---|---|---|
+| `hpp` (default) | C++17 header | include in a module |
+| `json` | one JSON document | tooling, diffing |
+| `web` | `<dir>/index.json` + `<dir>/types-NNNN.json` | the web viewer in `docs/` |
+
+The web viewer at https://ahbabahsb01.github.io/azurSDK/ is served from `docs/`
+by GitHub Pages; regenerate its data with `azursdk docs/data --format web`.
 
 ## Workbench commands
 
