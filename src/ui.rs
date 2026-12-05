@@ -97,7 +97,7 @@ impl Ui {
         if !self.live {
             // piped: emit a line every ~10% instead of redrawing
             let pct = (frac * 100.0) as usize;
-            if pct >= 10 && pct % 10 == 0 && pct != self.last_pct.get() {
+            if pct >= 10 && pct.is_multiple_of(10) && pct != self.last_pct.get() {
                 self.last_pct.set(pct);
                 println!("        decrypt {pct}%  ({} / {})", thousands(done), thousands(total));
             }
@@ -176,7 +176,7 @@ pub fn thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

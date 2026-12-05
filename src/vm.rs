@@ -272,7 +272,7 @@ pub fn decrypt_with(
         }
         let mut body = meta[header..header + enc].to_vec();
         let mut off = 0usize;
-        let total_chunks = (enc + CHUNK - 1) / CHUNK;
+        let total_chunks = enc.div_ceil(CHUNK);
         let mut chunks = 0usize;
         while off < enc {
             let size = CHUNK.min(enc - off);
@@ -281,7 +281,7 @@ pub fn decrypt_with(
             }
             off += size;
             chunks += 1;
-            if chunks % 256 == 0 || chunks == total_chunks {
+            if chunks.is_multiple_of(256) || chunks == total_chunks {
                 on_progress(chunks, total_chunks);
             }
         }

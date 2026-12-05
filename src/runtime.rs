@@ -153,14 +153,20 @@ mod imp {
 
         pub fn u32(&self, addr: u64) -> Res<u32> {
             let b = self.read(addr, 4)?;
-            Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            let arr: [u8; 4] = b
+                .get(..4)
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| format!("short read @0x{addr:X}: {} of 4 bytes", b.len()))?;
+            Ok(u32::from_le_bytes(arr))
         }
 
         pub fn u64(&self, addr: u64) -> Res<u64> {
             let b = self.read(addr, 8)?;
-            Ok(u64::from_le_bytes([
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-            ]))
+            let arr: [u8; 8] = b
+                .get(..8)
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| format!("short read @0x{addr:X}: {} of 8 bytes", b.len()))?;
+            Ok(u64::from_le_bytes(arr))
         }
     }
 

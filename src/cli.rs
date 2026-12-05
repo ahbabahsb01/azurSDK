@@ -518,7 +518,7 @@ fn cmd_rt(args: &[String]) -> Res<i32> {    let exe = arg_after(args, "--exe").u
         println!("{} base=0x{:X} size=0x{:X}", m.name, m.base, m.size);
         // sanity: read the PE signature and the il2cpp magic at the expected global.
         if let Ok(hdr) = proc.read(m.base, 0x40) {
-            if &hdr[0..2] == b"MZ" {
+            if hdr.len() >= 2 && &hdr[0..2] == b"MZ" {
                 println!("PE header readable");
             }
         }

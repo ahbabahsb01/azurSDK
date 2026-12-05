@@ -13,17 +13,13 @@ use crate::pe::Pe;
 
 pub type Res<T> = Result<T, String>;
 
+#[derive(Default)]
 pub struct Options<'a> {
     pub filter: Option<&'a str>,
     /// Keep compiler-generated types (<Module>, <>f__AnonymousType*, <PrivateImplementationDetails>).
     pub include_helpers: bool,
 }
 
-impl<'a> Default for Options<'a> {
-    fn default() -> Self {
-        Options { filter: None, include_helpers: false }
-    }
-}
 
 pub fn sanitize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -78,6 +74,12 @@ impl Namer {
                 name
             }
         }
+    }
+}
+
+impl Default for Namer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

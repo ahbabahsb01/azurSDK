@@ -180,7 +180,7 @@ impl Metadata {
         let tstride = self.table_stride("typeDefinitions", true)?;
         let tn = self.table_elems("typeDefinitions", tstride);
         for st in (8..=0x40).step_by(4) {
-            if isz as usize % st != 0 {
+            if !(isz as usize).is_multiple_of(st) {
                 continue;
             }
             let n = isz as usize / st;
@@ -213,7 +213,7 @@ impl Metadata {
         let pn = psz as usize / self.table_stride("parameters", false)?;
         let mut best: Option<(u64, usize)> = None;
         for st in (0x10..=0x40).step_by(4) {
-            if msz as usize % st != 0 || moff as usize + msz as usize > self.data.len() {
+            if !(msz as usize).is_multiple_of(st) || moff as usize + msz as usize > self.data.len() {
                 continue;
             }
             let n = msz as usize / st;

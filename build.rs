@@ -67,6 +67,10 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/azursdk.rc");
     println!("cargo:rerun-if-changed=assets/azursdk.manifest");
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    // Reproducible builds: /Brepro derives the PE timestamp from the content hash
+    // instead of embedding the wall clock, so identical inputs give identical exes.
+    println!("cargo:rustc-link-arg-bins=/Brepro");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

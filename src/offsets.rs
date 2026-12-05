@@ -127,9 +127,9 @@ pub fn resolve_method_rvas(meta: &Metadata, dll: &Pe, filter: Option<&str>) -> R
     let tstride = meta.table_stride("typeDefinitions", true).ok_or("typedef stride")?;
     let tn = meta.table_elems("typeDefinitions", tstride);
     let mstride = meta.method_stride().ok_or("method stride")?;
-    let (ioff, _) = meta.table("images").unwrap();
-    let (toff, _) = meta.table("typeDefinitions").unwrap();
-    let (moff, _) = meta.table("methods").unwrap();
+    let (ioff, _) = meta.table("images").ok_or("no images")?;
+    let (toff, _) = meta.table("typeDefinitions").ok_or("no typedefs")?;
+    let (moff, _) = meta.table("methods").ok_or("no methods")?;
 
     let reg = find_registration(meta, dll);
     let types_rva = reg.map(|r| u64_at(&dll.data, r + 0x38)).unwrap_or(0);
@@ -261,8 +261,8 @@ pub fn find_registration(meta: &Metadata, dll: &Pe) -> Option<usize> {
     let (toff, _) = meta.table("typeDefinitions")?;
     let d = &meta.data;
     let mut fc = vec![0u16; tn];
-    for t in 0..tn {
-        fc[t] = u16_at(d, toff as usize + t * tstride + 0x44);
+    for (t, slot) in fc.iter_mut().enumerate() {
+        *slot = u16_at(d, toff as usize + t * tstride + 0x44);
     }
     let sample: Vec<usize> = (0..tn.min(128)).filter(|&k| fc[k] > 0).collect();
 
@@ -433,7 +433,7 @@ pub fn field_offsets(
     let fo_ptr_rva = u64_at(&dll.data, reg + 0x58);
     let tstride = meta.table_stride("typeDefinitions", true).ok_or("typedef stride")?;
     let tn = meta.table_elems("typeDefinitions", tstride);
-    let (toff, _) = meta.table("typeDefinitions").unwrap();
+    let (toff, _) = meta.table("typeDefinitions").ok_or("no typedefs")?;
     let (fldoff, _) = meta.table("fields").ok_or("no fields")?;
     let fstride = meta.table_stride("fields", false).ok_or("field stride")?;
     let d = &meta.data;
