@@ -56,16 +56,16 @@ pub fn is_helper_type(full_name: &str) -> bool {
 }
 
 /// Assign a unique, short name: first occurrence keeps the base, later ones get _2.._N.
-struct Namer {
+pub struct Namer {
     seen: HashMap<String, u32>,
 }
 
 impl Namer {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Namer { seen: HashMap::new() }
     }
 
-    fn unique(&mut self, base: String) -> String {
+    pub fn unique(&mut self, base: String) -> String {
         match self.seen.get_mut(&base) {
             None => {
                 self.seen.insert(base.clone(), 1);

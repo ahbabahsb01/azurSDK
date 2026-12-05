@@ -26,6 +26,7 @@ fn parse_args() -> Result<(gen::Args, bool), String> {
     let mut interval = 5u64;
     let mut include_helpers = false;
     let mut quiet = false;
+    let mut format = "hpp".to_string();
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -35,6 +36,7 @@ fn parse_args() -> Result<(gen::Args, bool), String> {
             "--watch" => watch = true,
             "--helpers" => include_helpers = true,
             "--quiet" => quiet = true,
+            "--format" => format = it.next().cloned().unwrap_or_else(|| "hpp".into()),
             "--interval" => {
                 interval = it.next().and_then(|v| v.parse().ok()).ok_or("--interval needs seconds")?
             }
@@ -48,7 +50,7 @@ fn parse_args() -> Result<(gen::Args, bool), String> {
     let out = pos.first().cloned().ok_or(
         "usage: azursdk [--install <dir>] <out.hpp> [--force] [--watch] [--filter s] | azursdk <command> ...",
     )?;
-    Ok((gen::Args { install, out, filter, force, watch, interval, include_helpers }, quiet))
+    Ok((gen::Args { install, out, filter, force, watch, interval, include_helpers, format }, quiet))
 }
 
 fn ask(prompt: &str, default: &str) -> String {
@@ -103,6 +105,7 @@ fn wizard(ui: &Ui) -> gen::Args {
         watch: false,
         interval: 5,
         include_helpers: false,
+        format: "hpp".to_string(),
     }
 }
 

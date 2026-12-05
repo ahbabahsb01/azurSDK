@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::ui::{bytes, thousands, Ui};
-use crate::{cli, il2cpp, meta, pe, sdk, sha256, vm};
+use crate::{cli, export, il2cpp, meta, pe, sdk, sha256, vm};
 
 type Res<T> = Result<T, String>;
 
@@ -16,6 +16,8 @@ pub struct Args {
     pub watch: bool,
     pub interval: u64,
     pub include_helpers: bool,
+    /// Output format: "hpp" (C++ header, default) or "json" (web viewer data).
+    pub format: String,
 }
 
 const STAGES: usize = 7;
@@ -339,7 +341,23 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
     // 6: resolve + generate
     let t = Instant::now();
     let opts = sdk::Options { filter: a.filter.as_deref(), include_helpers: a.include_helpers };
-    let out = sdk::generate_with(&md, &dll, &opts)?;
+    let build = [
+        ("build", fp.label()),
+        ("tag", fp.tag.clone()),
+        ("version", fp.version.clone()),
+        ("metadata_sha256", fp.metadata_sha.clone()),
+        ("module_sha256", fp.module_sha.clone()),
+    ];
+    let out = match a.format.as_str() {
+        "json" => export::to_json(&md, &dll, &opts, &build)?,
+        "web" => {
+            let dir = std::path::Path::new(&a.out);
+            let (types, chunks) = export::to_web(&md, &dll, &opts, &build, dir)?;
+            ui.info(&format!("{} types in {} chunks -> {}", thousands(types), chunks, dir.display()));
+            String::new()
+        }
+        _ => sdk::generate_with(&md, &dll, &opts)?,
+    };
     let structs = out.matches("\nstruct ").count();
     ui.stage(
         6,
@@ -358,6 +376,11 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
 
     // 7: write
     let t = Instant::now();
+    if a.format == "web" {
+        std::fs::write(std::path::Path::new(&a.out).join("manifest.txt"), format!("build_id={}\nmetadata_sha256={}\nmodule_sha256={}\n", fp.build_id, fp.metadata_sha, fp.module_sha)).map_err(|e| format!("write manifest: {e}"))?;
+        ui.summary(t_all.elapsed(), &a.out, 0, 0);
+        return Ok(true);
+    }
     std::fs::write(&a.out, &out).map_err(|e| format!("write {}: {e}", a.out))?;
     write_manifest(&a.out, &fp)?;
     ui.stage(

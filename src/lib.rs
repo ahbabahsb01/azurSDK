@@ -2,6 +2,7 @@
 // SDK generation, and the dumper/workbench CLI commands behind `azursdk`.
 
 pub mod cli;
+pub mod export;
 pub mod gen;
 pub mod il2cpp;
 pub mod meta;
