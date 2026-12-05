@@ -5,7 +5,7 @@
 <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=8B5CF6&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
 
 <p>
-  <img src="https://img.shields.io/badge/Rust-0.4.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
+  <img src="https://img.shields.io/badge/Rust-0.1.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
   <img src="https://img.shields.io/badge/IL2CPP-v31-8B5CF6?style=for-the-badge" alt="IL2CPP v31" />
   <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows" alt="Windows" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
@@ -41,13 +41,15 @@ sdk.hpp  +  sdk.hpp.manifest ──► skip if unchanged / rebuild if patched
 
 ## Quick start
 
-Just run it with no arguments (or double-click `azursdk.exe`): a wizard asks for
-the install, output file and filter, then runs the dump.
+Just run it with no arguments (or double-click `azursdk.exe`). If exactly one
+install is found it starts immediately and writes `sdk.hpp`; it only asks when
+there is a choice to make (several installs, or none detected). The window
+stays open until you press Enter.
 
 ```sh
 cargo build --release
 
-# interactive wizard
+# wizard (asks only when needed), then generates sdk.hpp
 azursdk
 
 # or straight to a header (install auto-detected)
@@ -63,10 +65,10 @@ azursdk --install "F:/YostarGames/AZUPRO_JP" player.hpp --filter Player
 azursdk sdk.hpp --watch --interval 30
 ```
 
-Every run prints the dump process stage by stage with timings:
+Every run prints the stages with timings:
 
 ```text
-  azurSDK 0.4.0  · IL2CPP SDK generator for Azur Promilia
+  azurSDK 0.1.0  · IL2CPP SDK generator for Azur Promilia
   ─────────────────────────────────────────────────────────────
 
   [1/7] locate install          F:\YostarGames  1.31s
@@ -82,7 +84,7 @@ Every run prints the dump process stage by stage with timings:
   done  4.70s  →  sdk.hpp  37.3 MB  24,127 structs
 ```
 
-Set `NO_COLOR=1` to disable colors; `--quiet` keeps only the essentials.
+Set `NO_COLOR=1` to disable colors; `--quiet` prints only the output path.
 
 Then in your module:
 
@@ -100,7 +102,7 @@ The same binary carries the dumper:
 
 ```text
 info  pe  exports  meta  decode  decrypt  types  strings  dump
-methods  fields  cs  crack  find  rt  help
+methods  fields  cs  crack  find  rt  help  detect
 ```
 
 `azursdk help` lists them. Highlights:
@@ -135,8 +137,8 @@ check yourself:
   it yourself with `cargo build --release` and compare.
 - **No network, no telemetry.** The tool only reads the game files and writes
   the header you ask for (plus its `.manifest`).
-- **Reproducible release.** The released exe is built from a tagged commit
-  with `cargo build --release`.
+- **Release matches the tag.** The released exe is built from the tagged
+  commit with `cargo build --release`.
 - **Unsigned by design.** Removing the SmartScreen warning requires a paid
   code-signing certificate; without one, the "unknown publisher" badge stays.
 
