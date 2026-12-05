@@ -1,0 +1,41 @@
+// azursdk.rc -- Windows resources for azursdk.exe: icon, version info, manifest.
+//
+// Compiled by build.rs with rc.exe (Windows SDK) and linked into the binary so
+// Explorer shows a real icon, the file has product metadata, and the app runs
+// with a proper application manifest (DPI awareness, supported OS list).
+
+#include <winres.h>
+
+1 ICON "icon.ico"
+
+1 RT_MANIFEST "azursdk.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    0,4,0,0
+ PRODUCTVERSION 0,4,0,0
+ FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+ FILEFLAGS      0
+ FILEOS         VOS_NT_WINDOWS32
+ FILETYPE       VFT_APP
+ FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "ahbabahsb01-bot"
+            VALUE "FileDescription",  "azurSDK - IL2CPP SDK generator for Azur Promilia"
+            VALUE "FileVersion",      "0.4.0.0"
+            VALUE "InternalName",     "azursdk"
+            VALUE "LegalCopyright",   "MIT License"
+            VALUE "OriginalFilename", "azursdk.exe"
+            VALUE "ProductName",      "azurSDK"
+            VALUE "ProductVersion",   "0.4.0.0"
+            VALUE "Comments",         "https://github.com/ahbabahsb01-bot/azurSDK"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.png" width="132" alt="azurSDK logo" />
+
 <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=8B5CF6&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
 
 <p>
@@ -123,19 +125,43 @@ SWAP     swap(buf[p], buf[q])
 SUBDEC   r = buf[q]-1 ; buf[p] -= r ; buf[q] = r
 ```
 
+## Trust / why an AV may flag it
+
+A game-dumping tool is unsigned and touches `GameAssembly.dll`, so SmartScreen
+and some AVs will warn -- that is expected, not proof of malware. What you can
+check yourself:
+
+- **The source is right here.** Everything the binary does is in `src/`; build
+  it yourself with `cargo build --release` and compare.
+- **No network, no telemetry.** The tool only reads the game files and writes
+  the header you ask for (plus its `.manifest`).
+- **Reproducible release.** The released exe is built from a tagged commit
+  with `cargo build --release`.
+- **Unsigned by design.** Removing the SmartScreen warning requires a paid
+  code-signing certificate; without one, the "unknown publisher" badge stays.
+
+If Windows blocks the download, right-click the zip -> Properties -> Unblock, or
+run `Unblock-File` in PowerShell.
+
 ## Project layout
 
 ```
 src/
   cli.rs      workbench commands (info/decrypt/methods/fields/cs/crack/find/rt)
+  gen.rs      generation pipeline + install detection
+  ui.rs       terminal colors, stage lines, progress bar
   il2cpp.rs   metadata tables + self-calibration
   vm.rs       per-build VM decrypt
   offsets.rs  field offsets / method RVAs from the module
   sdk.rs      C++ header generator
   pe.rs       minimal PE reader        meta.rs   container classification
   runtime.rs  read-only process reader sha256.rs  build fingerprints
-  bin/azursdk.rs  entry point: auto-detect, generate, update detection, dispatch
-tools/calib.rs    table-layout diagnostics (not part of the build)
+  bin/azursdk.rs  entry point: wizard, generate, update detection, dispatch
+assets/
+  icon.ico  logo.png  azursdk.rc  azursdk.manifest   (embedded via build.rs)
+tools/
+  calib.rs       table-layout diagnostics (not part of the build)
+  make_icon.py   regenerates assets/icon.ico + logo.png
 ```
 
 <div align="center">

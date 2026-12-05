@@ -5,6 +5,7 @@ edition = "2021"
 description = "Azur Promilia IL2CPP SDK generator + metadata/offset dumper"
 license = "MIT"
 repository = "https://github.com/ahbabahsb01-bot/azurSDK"
+build = "build.rs"
 
 [lib]
 name = "azup_dumper"

@@ -72,6 +72,8 @@ fn pause() {
 }
 
 /// Interactive wizard used when the binary is launched with no arguments.
+/// It only asks when a choice is genuinely needed: the output defaults to
+/// `sdk.hpp` and everything is dumped unless a filter is passed on the CLI.
 fn wizard(ui: &Ui) -> gen::Args {
     ui.banner(VERSION);
     let installs = gen::detect_installs();
@@ -92,13 +94,11 @@ fn wizard(ui: &Ui) -> gen::Args {
             _ => pick,
         }
     };
-    let out = ask("output header:", "sdk.hpp");
-    let filter = ask("filter (type name substring, empty = everything):", "");
     println!();
     gen::Args {
         install: Some(install),
-        out,
-        filter: if filter.is_empty() { None } else { Some(filter) },
+        out: "sdk.hpp".to_string(),
+        filter: None,
         force: true,
         watch: false,
         interval: 5,
