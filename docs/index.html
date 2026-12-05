@@ -1,46 +1,113 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>azurSDK · Azur Promilia IL2CPP dump</title>
-<meta name="description" content="Searchable IL2CPP SDK dump for Azur Promilia: type fields, method RVAs, offsets." />
-<link rel="icon" href="assets/logo.png" />
-<link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#111210" />
+  <meta name="description" content="Explore the Azur Promilia IL2CPP SDK. Instantly search types, inspect fields and methods, and save what matters." />
+  <title>azurSDK / SDK Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="alternate icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="app.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <img src="assets/logo.png" alt="" class="logo" />
-    <div>
-      <h1>azurSDK</h1>
-      <p class="sub" id="build">loading build…</p>
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m0-10H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8Zm0 10v9M3 8l9 5 9-5M7.5 5.5l9 5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 15h10"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M5 16v-3a4 4 0 0 1 4-4h6a4 4 0 0 0 4-4M9 5l3-3 3 3M12 2v7m-2 9h11m-3-3 3 3-3 3"/></symbol>
+    <symbol id="i-swords" viewBox="0 0 24 24"><path d="m4 3 4 1 11 11-4 4L4 8Zm16 0-4 1-3 3m-6 6-4 4m9-3 6 6m-4-2 4-4M4 20l5-5m-6 3 3 3"/></symbol>
+    <symbol id="i-loot" viewBox="0 0 24 24"><path d="M4 8h16l-1 13H5Zm4 0V6a4 4 0 0 1 8 0v2m-7 5 3 3 3-3m-3-2v5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7M15 22v-3.4c0-1 .1-1.5-.5-2.1 3.3-.4 6.8-1.6 6.8-7.3A5.7 5.7 0 0 0 19.8 5a5.2 5.2 0 0 0-.2-4s-1.3-.4-4.3 1.6a15 15 0 0 0-7.8 0C4.5.6 3.2 1 3.2 1a5.2 5.2 0 0 0-.2 4A5.7 5.7 0 0 0 1.5 9c0 5.7 3.5 6.9 6.8 7.3-.5.5-.6 1.1-.6 2.1V22" transform="translate(1 1) scale(.9)"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#q">Skip to search</a>
+  <aside class="sidebar" aria-label="Workspace">
+    <a class="brand" href="./" aria-label="azurSDK home">
+      <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 3 30h8L22 10Zm6 12-8 15h17Z" fill="currentColor"/></svg>
+      <span>azur<span class="brand-light">SDK</span><span class="brand-dot">.</span></span>
+    </a>
+    <div class="workspace-label"><span class="status-dot"></span> AZUR PROMILIA <span class="workspace-version">SDK</span></div>
+    <div class="nav-label">WORKSPACE</div>
+    <nav class="workspace-nav" aria-label="Main navigation">
+      <button class="nav-item active" data-view="explorer" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg><span>Explorer</span><span class="nav-key">01</span></button>
+      <button class="nav-item" data-view="features" aria-pressed="false" disabled><svg class="icon"><use href="#i-code"/></svg><span>Feature lab</span><span class="nav-key">03</span></button>
+      <button class="nav-item" data-view="saved" aria-pressed="false"><svg class="icon"><use href="#i-bookmark"/></svg><span>Saved types</span><span class="nav-count" id="saved-count">0</span></button>
+    </nav>
+    <div class="nav-label resource-label">RESOURCES</div>
+    <nav class="resource-nav" aria-label="Resources">
+      <a class="nav-item" href="https://github.com/ahbabahsb01-bot/azurSDK" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-github"/></svg><span>Source code</span><svg class="icon external"><use href="#i-external"/></svg></a>
+      <a class="nav-item" href="https://github.com/ahbabahsb01-bot/azurSDK/releases" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-box"/></svg><span>Releases</span><svg class="icon external"><use href="#i-external"/></svg></a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="dataset-card">
+        <div class="dataset-caption"><span class="status-dot"></span> CURRENT DATASET</div>
+        <strong id="dataset-build">Connecting...</strong>
+        <span id="dataset-meta">Reading SDK metadata</span>
+        <div class="dataset-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="dataset-foot"><span>Image base</span><code id="image-base">...</code></div>
+      </div>
+      <button class="shortcut-button" data-shortcuts><svg class="icon"><use href="#i-keyboard"/></svg><span>Keyboard shortcuts</span><kbd>?</kbd></button>
+      <div class="sidebar-signoff">Made for the curious.<span>v0.1</span></div>
     </div>
+  </aside>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="breadcrumb"><span class="mobile-brand">azurSDK<span>.</span></span><span class="desktop-crumb">Workspace</span><span class="crumb-slash">/</span><span id="view-crumb">Explorer</span></div>
+      <div class="topbar-actions"><span class="index-status" id="index-status"><span class="status-dot"></span><span id="status-text">Loading index</span></span><a class="github-link" href="https://github.com/ahbabahsb01-bot/azurSDK" target="_blank" rel="noopener noreferrer">View on GitHub<svg class="icon"><use href="#i-external"/></svg></a><button class="icon-button mobile-help" data-shortcuts aria-label="Keyboard shortcuts"><svg class="icon"><use href="#i-keyboard"/></svg></button></div>
+    </header>
+
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div class="intro-copy"><div class="eyebrow"><span class="eyebrow-line"></span> THE SDK, DECODED</div><h1 id="page-title">Under the hood<span>.</span></h1><p id="page-description">Every type. Every offset. Nothing in your way.</p></div>
+        <dl class="overview-stats" aria-label="Dataset totals"><div><dt>Types</dt><dd id="total-types">--</dd></div><div><dt>Fields</dt><dd id="total-fields">--</dd></div><div><dt>Methods</dt><dd id="total-methods">--</dd></div></dl>
+      </section>
+
+      <nav class="mobile-nav" aria-label="Main navigation"><button class="active" data-view="explorer" aria-pressed="true"><svg class="icon"><use href="#i-grid"/></svg>Explorer</button><button data-view="features" aria-pressed="false" disabled><svg class="icon"><use href="#i-code"/></svg>Features</button><button data-view="saved" aria-pressed="false"><svg class="icon"><use href="#i-bookmark"/></svg>Saved</button></nav>
+
+      <section class="feature-map" id="feature-map" aria-label="Curated gameplay feature references" hidden></section>
+
+      <section class="workbench" aria-label="SDK explorer" aria-busy="true" id="workbench">
+        <div class="search-bar">
+          <svg class="icon search-icon"><use href="#i-search"/></svg>
+          <label class="sr-only" for="q">Search type names or namespaces</label>
+          <input id="q" type="search" placeholder="Search types, namespaces, possibilities..." autocomplete="off" spellcheck="false" aria-controls="list" disabled />
+          <button class="icon-button clear-search" id="clear-search" aria-label="Clear search" hidden><svg class="icon"><use href="#i-close"/></svg></button>
+          <kbd class="search-shortcut">Ctrl K</kbd>
+        </div>
+        <div class="workbench-toolbar">
+          <div class="filters" role="group" aria-label="Filter types"><button class="filter active" data-filter="all" aria-pressed="true">All types</button><button class="filter" data-filter="fields" aria-pressed="false">With fields</button><button class="filter" data-filter="methods" aria-pressed="false">With methods</button></div>
+          <span class="result-summary" id="meta" role="status">Preparing your workspace...</span>
+        </div>
+        <div class="split" id="split">
+          <section class="type-browser" aria-label="Type browser">
+            <div class="list-heading"><span>TYPE INDEX</span><span id="list-total">--</span></div>
+            <label class="sr-only" for="namespace">Filter by namespace</label>
+            <select id="namespace" disabled><option value="*">All namespaces</option></select>
+            <nav class="list" id="list" aria-label="Types"><div class="list-skeleton" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div></nav>
+            <div class="list-footer"><span class="key-pair"><kbd>&uarr;</kbd><kbd>&darr;</kbd> to navigate</span><span><kbd>Enter</kbd> to open</span></div>
+          </section>
+          <article class="detail" id="detail" aria-label="Selected type" aria-busy="false"><div class="detail-empty"><div class="empty-symbol"><svg class="icon"><use href="#i-code"/></svg></div><span class="eyebrow">A LITTLE CURIOSITY GOES A LONG WAY</span><h2>Your next discovery awaits.</h2><p>Select a type to explore its fields, methods, and memory layout.</p></div></article>
+        </div>
+        <div class="workbench-footer"><span><span class="status-dot"></span><span id="build">Loading build information</span></span><span class="footer-right">READ ONLY <svg class="icon"><use href="#i-code"/></svg></span></div>
+      </section>
+      <footer class="page-footer"><span>Built from the client. Open to exploration.</span><span id="stats">azurSDK / IL2CPP</span></footer>
+    </main>
   </div>
-  <div class="repo">
-    <a href="https://github.com/ahbabahsb01-bot/azurSDK" target="_blank" rel="noopener">repository</a>
-    <a href="https://github.com/ahbabahsb01-bot/azurSDK/releases" target="_blank" rel="noopener">releases</a>
-  </div>
-</header>
 
-<main>
-  <section class="search">
-    <input id="q" type="search" placeholder="search types…  (e.g. BasePlayerController, Azur.Gameplay, Update)" autocomplete="off" spellcheck="false" />
-    <div class="meta" id="meta">loading…</div>
-  </section>
-
-  <section class="split">
-    <nav class="list" id="list" aria-label="types"></nav>
-    <article class="detail" id="detail">
-      <div class="empty">pick a type on the left</div>
-    </article>
-  </section>
-</main>
-
-<footer class="foot">
-  generated from the live client · offsets re-derived every patch · <span id="stats"></span>
-</footer>
-
-<script src="app.js"></script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-heading"><div><span class="eyebrow">LESS CLICKING, MORE EXPLORING</span><h2 id="shortcuts-title">Take a shortcut.</h2></div><button class="icon-button" id="close-shortcuts" aria-label="Close shortcuts"><svg class="icon"><use href="#i-close"/></svg></button></div><dl class="shortcut-list"><div><dt>Find a type</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd> or <kbd>/</kbd></dd></div><div><dt>Move through results</dt><dd><kbd>&uarr;</kbd><kbd>&darr;</kbd></dd></div><div><dt>Open focused result</dt><dd><kbd>Enter</kbd></dd></div><div><dt>Clear search / back to list</dt><dd><kbd>Esc</kbd></dd></div><div><dt>Show keyboard shortcuts</dt><dd><kbd>?</kbd></dd></div></dl><p class="dialog-note">On macOS, use Command instead of Ctrl.</p></dialog>
 </body>
 </html>

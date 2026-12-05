@@ -2,18 +2,18 @@
 
 <img src="assets/logo.png" width="132" alt="azurSDK logo" />
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=8B5CF6&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
+<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=700&size=34&pause=1000&color=FF8052&center=true&vCenter=true&random=false&width=760&lines=azurSDK;IL2CPP+SDK+generator;metadata+dumper+for+Azur+Promilia" alt="azurSDK" />
 
 <p>
   <img src="https://img.shields.io/badge/Rust-0.1.0-000?style=for-the-badge&logo=rust&logoColor=white&color=B7410E" alt="Rust" />
-  <img src="https://img.shields.io/badge/IL2CPP-v31-8B5CF6?style=for-the-badge" alt="IL2CPP v31" />
+  <img src="https://img.shields.io/badge/IL2CPP-v31-FF8052?style=for-the-badge" alt="IL2CPP v31" />
   <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows" alt="Windows" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT" />
 </p>
 
 <p><a href="https://ahbabahsb01.github.io/azurSDK/"><b>▸ browse the dump online</b></a></p>
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0c29,50:302b63,100:24243e&height=120&section=header&text=&fontSize=0" width="100%" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:111210,50:252620,100:151613&height=120&section=header&text=&fontSize=0" width="100%" />
 
 </div>
 
@@ -185,6 +185,6 @@ tools/
 
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0c29,50:302b63,100:24243e&height=100&section=footer" width="100%" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:111210,50:252620,100:151613&height=100&section=footer" width="100%" />
 
 </div>

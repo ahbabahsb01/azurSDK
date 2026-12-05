@@ -1,38 +1,22 @@
-"""Generate the azurSDK icon and logo (assets/icon.ico, assets/logo.png).
+"""Generate matching project, Windows, and web logos from the geometric A mark.
 
-Draws a dark rounded square with a violet hexagon ring and a white spark mark
-(the "flare"), then exports a multi-size .ico plus a README logo.
+Exports the project PNG/SVG and multi-resolution ICO, plus the web favicon.
 
     python tools/make_icon.py
 Requires: pillow
 """
 
-import math
 import os
 
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
-BG_TOP = (20, 16, 46)
-BG_BOTTOM = (11, 8, 23)
-VIOLET = (139, 92, 246)
-VIOLET_LIGHT = (167, 139, 250)
-WHITE = (244, 242, 255)
-
-
-def hexagon(cx, cy, r, rot=math.pi / 6):
-    return [(cx + r * math.cos(rot + i * math.pi / 3), cy + r * math.sin(rot + i * math.pi / 3)) for i in range(6)]
-
-
-def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
-def rounded_rect_mask(size, radius):
-    m = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=255)
-    return m
+WEB_ASSETS = os.path.join(ROOT, "docs", "assets")
+BG = (21, 22, 19, 255)
+WHITE = (240, 240, 233, 255)
+MARK_PATH = "M18 3 3 30h8L22 10Zm6 12-8 15h17Z"
+MARK_POINTS = [((18, 3), (3, 30), (11, 30), (22, 10)), ((24, 15), (16, 30), (33, 30))]
 
 
 def render(size=1024):
@@ -40,48 +24,34 @@ def render(size=1024):
     S = size * ss
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 
-    # background: vertical gradient inside a rounded square
-    bg = Image.new("RGBA", (S, S))
-    d = ImageDraw.Draw(bg)
-    for y in range(S):
-        d.line([(0, y), (S, y)], fill=lerp(BG_TOP, BG_BOTTOM, y / S) + (255,))
-    img.paste(bg, (0, 0), rounded_rect_mask(S, int(S * 0.22)))
-
     d = ImageDraw.Draw(img)
-    cx = cy = S / 2
-    ring = int(S * 0.36)
-    stroke = int(S * 0.045)
-    # hexagon ring, violet gradient approximated by two passes
-    pts = hexagon(cx, cy, ring)
-    d.polygon(pts, outline=None)
-    d.line(pts + [pts[0]], fill=VIOLET, width=stroke, joint="curve")
-    inner = hexagon(cx, cy, ring * 0.62)
-    d.line(inner + [inner[0]], fill=VIOLET_LIGHT, width=int(stroke * 0.45), joint="curve")
-
-    # spark: four-point star with concave sides
-    def spark(cx, cy, r, waist, fill):
-        p = []
-        n = 4
-        for i in range(n * 2):
-            ang = -math.pi / 2 + i * math.pi / n
-            rad = r if i % 2 == 0 else waist
-            p.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
-        d.polygon(p, fill=fill)
-
-    spark(cx, cy, S * 0.19, S * 0.045, WHITE)
-    spark(cx, cy, S * 0.10, S * 0.03, VIOLET_LIGHT)
+    d.rounded_rectangle((0, 0, S - 1, S - 1), radius=S * 56 / 256, fill=BG)
+    # The same two polygons as the web mark, optically centered on a 256px tile.
+    for polygon in MARK_POINTS:
+        points = [((20 + 6 * x) * S / 256, (29 + 6 * y) * S / 256) for x, y in polygon]
+        d.polygon(points, fill=WHITE)
 
     return img.resize((size, size), Image.LANCZOS)
 
 
 def main():
     os.makedirs(ASSETS, exist_ok=True)
+    os.makedirs(WEB_ASSETS, exist_ok=True)
     master = render(1024)
     master.save(os.path.join(ASSETS, "logo.png"))
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    frames = [master.resize((s, s), Image.LANCZOS) for s in sizes]
-    frames[-1].save(os.path.join(ASSETS, "icon.ico"), sizes=[(s, s) for s in sizes])
-    print("wrote assets/logo.png and assets/icon.ico")
+    master.resize((512, 512), Image.LANCZOS).save(os.path.join(WEB_ASSETS, "logo.png"))
+    sizes = [16, 20, 24, 32, 48, 64, 128, 256]
+    master.save(os.path.join(ASSETS, "icon.ico"), format="ICO", sizes=[(s, s) for s in sizes])
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">\n'
+        '  <rect width="256" height="256" rx="56" fill="#151613"/>\n'
+        f'  <path d="{MARK_PATH}" transform="translate(20 29) scale(6)" fill="#f0f0e9"/>\n'
+        '</svg>\n'
+    )
+    for folder in (ASSETS, WEB_ASSETS):
+        with open(os.path.join(folder, "logo.svg"), "w", encoding="ascii", newline="\n") as file:
+            file.write(svg)
+    print("wrote project PNG/SVG, Windows ICO (8 sizes), and matching web PNG/SVG")
 
 
 if __name__ == "__main__":
