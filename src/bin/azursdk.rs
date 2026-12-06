@@ -1,12 +1,13 @@
 // azursdk -- IL2CPP SDK generator for Azur Promilia, and the metadata/offset
 // workbench behind it. One binary:
 //
-//   azursdk                        interactive wizard (asks, then dumps)
-//   azursdk <out.hpp> [...]        generate, install dir auto-detected
+//   azursdk                        Windows desktop app
+//   azursdk --wizard               interactive console alternative
+//   azursdk <SDK-folder> [...]     structured SDK export
+//   azursdk <out.hpp> [...]        single header, install auto-detected
 //   azursdk <command> ...          workbench commands (see `azursdk help`)
 //
-// When launched without arguments (double-click on Windows), the wizard asks
-// what to do and pauses before exiting so the window does not vanish.
+// With command-line arguments the same binary remains suitable for scripts.
 
 use std::io::{IsTerminal, Write};
 
@@ -25,7 +26,7 @@ fn parse_args(argv: &[String]) -> Result<(gen::Args, bool), String> {
     let mut interval = 5u64;
     let mut include_helpers = false;
     let mut quiet = false;
-    let mut format = "hpp".to_string();
+    let mut format = None;
     let mut it = argv.iter();
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -35,7 +36,7 @@ fn parse_args(argv: &[String]) -> Result<(gen::Args, bool), String> {
                 match x.as_str() {
                     "--install" | "--game-dir" => install = Some(value.clone()),
                     "--filter" => filter = Some(value.clone()),
-                    "--format" => format = value.clone(),
+                    "--format" => format = Some(value.clone()),
                     _ => interval = value.parse::<u64>().ok().filter(|v| *v > 0)
                         .ok_or("--interval needs a positive number of seconds")?,
                 }
@@ -55,10 +56,16 @@ fn parse_args(argv: &[String]) -> Result<(gen::Args, bool), String> {
     if pos.len() != 1 {
         return Err("provide exactly one output file or directory; see `azursdk --help`".into());
     }
-    if !matches!(format.as_str(), "hpp" | "json" | "web") {
-        return Err(format!("unknown format {format:?}; choose hpp, json, or web"));
-    }
     let out = pos.remove(0);
+    let format = format.unwrap_or_else(|| match std::path::Path::new(&out).extension()
+        .and_then(|s| s.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("hpp" | "h") => "hpp".into(),
+        Some("json") => "json".into(),
+        _ => "sdk".into(),
+    });
+    if !matches!(format.as_str(), "sdk" | "hpp" | "json" | "web") {
+        return Err(format!("unknown format {format:?}; choose sdk, hpp, json, or web"));
+    }
     Ok((gen::Args { install, out, filter, force, watch, interval, include_helpers, format }, quiet))
 }
 
@@ -98,8 +105,7 @@ fn install_choice(pick: &str, installs: &[std::path::PathBuf]) -> Result<std::pa
 }
 
 /// Interactive wizard used when the binary is launched with no arguments.
-/// It only asks when a choice is genuinely needed: the output defaults to
-/// `sdk.hpp` and everything is dumped unless a filter is passed on the CLI.
+/// Console alternative to the desktop app, available with --wizard.
 fn wizard(ui: &Ui) -> Result<gen::Args, String> {
     ui.banner(VERSION);
     let installs = gen::detect_installs();
@@ -109,7 +115,7 @@ fn wizard(ui: &Ui) -> Result<gen::Args, String> {
     } else if installs.len() > 1 {
         ui.info("installs found:");
         for (i, p) in installs.iter().enumerate() {
-            println!("    {} {}", ui.dim(&format!("{})", i + 1)), p.display());
+            println!("    {} {}", ui.dim(&format!("{})", i + 1)), azup_dumper::output::display(p));
         }
     }
     let install = loop {
@@ -127,22 +133,52 @@ fn wizard(ui: &Ui) -> Result<gen::Args, String> {
             }
         };
         match gen::resolve_install(&picked) {
-            Ok(root) => break root.display().to_string(),
+            Ok(root) => break azup_dumper::output::display(&root),
             Err(error) if installs.len() == 1 => return Err(error),
             Err(error) => ui.error(&error),
         }
     };
     ui.info(&format!("install: {}", ui.value(&install)));
     println!();
+    ui.info("choose what to export:");
+    println!("    1  SDK folder    headers by namespace + offline catalog (recommended)");
+    println!("    2  C++ header    one sdk.hpp file");
+    println!("    3  JSON          one document for other tools");
+    println!("    4  Web dataset   index + chunks for SDK Explorer");
+    let (format, default_out) = loop {
+        match ask("format (1-4, q to cancel):", "1")?.as_str() {
+            "1" => break ("sdk", "exports/SDK"),
+            "2" => break ("hpp", "exports/sdk.hpp"),
+            "3" => break ("json", "exports/dump.json"),
+            "4" => break ("web", "exports/web-data"),
+            "q" | "quit" => return Err("cancelled; no SDK was generated".into()),
+            _ => ui.error("choose 1, 2, 3, or 4"),
+        }
+    };
+    let output = install_choice(&ask("output path:", default_out)?, &[])?;
+    let filter = ask("type or namespace filter (Enter for all):", "")?;
+    let include_helpers = loop {
+        match ask("include compiler helper types? (y/n):", "n")?.to_lowercase().as_str() {
+            "y" | "yes" => break true,
+            "n" | "no" => break false,
+            _ => ui.error("enter y or n"),
+        }
+    };
+    ui.info(&format!("format: {format}"));
+    ui.info(&format!("output: {}", std::path::absolute(&output).map_err(|e| e.to_string())?.display()));
+    ui.info(&format!("filter: {}", if filter.is_empty() { "all types" } else { &filter }));
+    if !matches!(ask("start export? (y/n):", "y")?.to_lowercase().as_str(), "y" | "yes") {
+        return Err("cancelled; no SDK was generated".into());
+    }
     Ok(gen::Args {
         install: Some(install),
-        out: "sdk.hpp".to_string(),
-        filter: None,
+        out: output.display().to_string(),
+        filter: if filter.is_empty() { None } else { Some(filter) },
         force: false,
         watch: false,
         interval: 5,
-        include_helpers: false,
-        format: "hpp".to_string(),
+        include_helpers,
+        format: format.to_string(),
     })
 }
 
@@ -161,12 +197,42 @@ mod tests {
         assert_eq!(install_choice("  \"C:\\Games\\Azur Promilia\"  ", &[]).unwrap(),
             std::path::PathBuf::from("C:\\Games\\Azur Promilia"));
     }
+
+    #[test]
+    fn output_extension_preserves_shipped_single_file_commands() {
+        for (out, expected) in [("SDK", "sdk"), ("exports/SDK", "sdk"),
+            ("sdk.hpp", "hpp"), ("SDK.HPP", "hpp"), ("sdk.h", "hpp"), ("dump.json", "json")] {
+            let (args, _) = parse_args(&[out.into()]).unwrap();
+            assert_eq!(args.format, expected);
+        }
+        let (args, _) = parse_args(&["SDK".into(), "--format".into(), "web".into()]).unwrap();
+        assert_eq!(args.format, "web");
+    }
 }
 
 fn main() {
     enable_vt();
-    let argv: Vec<String> = std::env::args().skip(1).collect();
-    let interactive = argv.is_empty() && std::io::stdin().is_terminal();
+    let mut argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
+        println!("azurSDK {VERSION}");
+        return;
+    }
+    let requested_wizard = argv.first().is_some_and(|arg| arg == "--wizard");
+    if requested_wizard { argv.remove(0); }
+    if requested_wizard && (!argv.is_empty() || !std::io::stdin().is_terminal()) {
+        eprintln!("--wizard needs an interactive terminal and no other arguments");
+        std::process::exit(2);
+    }
+    // Windows starts the desktop app here; command-line exports retain console output.
+    #[cfg(windows)]
+    if !requested_wizard && (argv.is_empty() || argv == ["--gui"]) {
+        if let Err(error) = azup_dumper::desktop::run() {
+            eprintln!("cannot open azurSDK: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let interactive = requested_wizard || argv.is_empty() && std::io::stdin().is_terminal();
     let no_color = std::env::var("NO_COLOR").is_ok();
     let color = !no_color && std::io::stdout().is_terminal();
     let ui = Ui::new(color, false);
@@ -188,13 +254,14 @@ fn main() {
     ];
     if let Some(cmd) = argv.first() {
         if cmd == "detect" {
+            if argv.len() != 1 { ui.error("usage: azursdk detect"); std::process::exit(2); }
             let all = gen::detect_installs();
             if all.is_empty() {
                 ui.info("no Azur Promilia install found (set AZUP_GAME_DIR or pass --install <dir>)");
                 std::process::exit(3);
             }
             for p in &all {
-                println!("{}", p.display());
+                println!("{}", azup_dumper::output::display(p));
             }
             return;
         }
@@ -203,7 +270,7 @@ fn main() {
                 Ok(code) => std::process::exit(code),
                 Err(e) => {
                     ui.error(&e);
-                    std::process::exit(1);
+                    std::process::exit(if e.starts_with("usage:") { 2 } else { 1 });
                 }
             }
         }
@@ -213,9 +280,10 @@ fn main() {
         match wizard(&ui) {
             Ok(args) => (args, false),
             Err(error) => {
-                ui.error(&error);
+                let cancelled = error.starts_with("cancelled;");
+                if cancelled { ui.info(&error); } else { ui.error(&error); }
                 pause();
-                std::process::exit(2);
+                std::process::exit(if cancelled { 0 } else { 2 });
             }
         }
     } else {

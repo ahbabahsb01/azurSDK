@@ -2,13 +2,18 @@
 // progress bars, humanized sizes/durations. No external crates.
 
 use std::io::{IsTerminal, Write};
+use std::sync::Arc;
 use std::time::Duration;
+
+/// Receives plain, uncolored messages on the thread running the generator.
+pub type Observer = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct Ui {
     pub color: bool,
     pub quiet: bool,
     live: bool,
     last_pct: std::cell::Cell<usize>,
+    observer: Option<Observer>,
 }
 
 impl Ui {
@@ -18,6 +23,28 @@ impl Ui {
             quiet,
             live: std::io::stdout().is_terminal(),
             last_pct: std::cell::Cell::new(usize::MAX),
+            observer: None,
+        }
+    }
+
+    /// Report to an application instead of writing to stdout or stderr.
+    /// The callback must marshal messages to its UI thread if necessary.
+    pub fn with_observer(observer: Observer) -> Ui {
+        Ui {
+            color: false,
+            quiet: false,
+            live: false,
+            last_pct: std::cell::Cell::new(usize::MAX),
+            observer: Some(observer),
+        }
+    }
+
+    fn observe(&self, message: String) -> bool {
+        if let Some(observer) = &self.observer {
+            observer(message);
+            true
+        } else {
+            false
         }
     }
 
@@ -52,6 +79,9 @@ impl Ui {
     }
 
     pub fn banner(&self, version: &str) {
+        if self.observe(format!("azurSDK {version} - IL2CPP SDK generator for Azur Promilia")) {
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -68,6 +98,9 @@ impl Ui {
 
     /// One-line stage: `[n/total] label  detail  time`.
     pub fn stage(&self, n: usize, total: usize, label: &str, detail: &str, dt: Duration) {
+        if self.observe(format!("[{n}/{total}] {label}: {detail} ({})", duration(dt))) {
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -82,6 +115,11 @@ impl Ui {
 
     /// Header of a stage that will show a live progress bar beneath it.
     pub fn stage_head(&self, n: usize, total: usize, label: &str) {
+        if self.observer.is_some() {
+            self.last_pct.set(usize::MAX);
+            self.observe(format!("[{n}/{total}] {label}"));
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -90,6 +128,13 @@ impl Ui {
 
     /// Rewrites a single bar line (only when stdout is a terminal).
     pub fn progress(&self, done: usize, total: usize) {
+        if self.observer.is_some() {
+            let pct = if total == 0 { 100 } else { ((done as u128 * 100) / total as u128).min(100) as usize };
+            if pct != self.last_pct.replace(pct) {
+                self.observe(format!("Progress {pct}% ({} / {})", thousands(done), thousands(total)));
+            }
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -118,6 +163,9 @@ impl Ui {
 
     /// Closes a progress stage with its final detail line.
     pub fn progress_end(&self, detail: &str, dt: Duration) {
+        if self.observe(format!("{detail} ({})", duration(dt))) {
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -129,6 +177,9 @@ impl Ui {
 
     /// Compact summary line for stages that finish instantly.
     pub fn stage_inline(&self, n: usize, total: usize, label: &str, detail: &str, dt: Duration) {
+        if self.observe(format!("[{n}/{total}] {label}: {detail} ({})", duration(dt))) {
+            return;
+        }
         if self.quiet {
             return;
         }
@@ -146,16 +197,28 @@ impl Ui {
     }
 
     pub fn info(&self, msg: &str) {
+        if self.observe(msg.to_string()) {
+            return;
+        }
         if !self.quiet {
             println!("  {} {}", self.dim("·"), msg);
         }
     }
 
     pub fn error(&self, msg: &str) {
+        if self.observe(format!("Error: {msg}")) {
+            return;
+        }
         eprintln!("  {} {}", self.err("error"), msg);
     }
 
     pub fn summary(&self, dt: Duration, out: &str, size: usize, structs: usize) {
+        if self.observer.is_some() {
+            let size = if size > 0 { format!("; {}", bytes(size)) } else { String::new() };
+            let count = if structs > 0 { format!("; {} structs", thousands(structs)) } else { String::new() };
+            self.observe(format!("Completed in {}: {out}{size}{count}", duration(dt)));
+            return;
+        }
         if self.quiet {
             println!("{out}");
             return;

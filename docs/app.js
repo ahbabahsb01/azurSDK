@@ -1,6 +1,8 @@
 // Static SDK explorer. Index first; type data is fetched in cached chunks.
 const $ = (id) => document.getElementById(id);
 const savedKey = "azursdk:saved-types";
+// Failed writes remain usable for this visit until a later write succeeds.
+const savedEdits = new Map();
 const gameSystems = [
   {
     id: "movement", title: "Movement & travel", icon: "route",
@@ -35,7 +37,7 @@ const gameSystems = [
 ];
 const state = {
   index: null, types: new Map(), chunks: new Map(), chunkSize: 500,
-  selected: null, currentType: null, filtered: [], limit: 100,
+  selected: null, focusedResult: null, currentType: null, filtered: [], limit: 100,
   q: "", filter: "all", namespace: "*", view: "explorer",
   memberTab: "all", memberQuery: "", saved: readSaved(), request: 0,
   feature: "movement", names: new Map(),
@@ -47,11 +49,17 @@ const hex = (n, width = 8) => `0x${Math.trunc(Number(n)).toString(16).toUpperCas
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (name, extra = "") => `<svg class="icon ${extra}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-function readSaved() {
+function readSaved(fallback = new Set()) {
+  let names;
   try {
     const saved = JSON.parse(localStorage.getItem(savedKey) || "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((name) => typeof name === "string") : []);
-  } catch { return new Set(); }
+    names = new Set(Array.isArray(saved) ? saved.filter((name) => typeof name === "string") : []);
+  } catch { names = new Set(fallback); }
+  for (const [name, saved] of savedEdits) {
+    if (saved) names.add(name);
+    else names.delete(name);
+  }
+  return names;
 }
 
 function mark(text, query = state.q) {
@@ -133,7 +141,7 @@ function chunk(id) {
   return state.chunks.get(id);
 }
 
-function search({ revealResults = false } = {}) {
+function search({ revealResults = false, preserveList = false } = {}) {
   if (!state.index) return;
   if (revealResults && mobile.matches) closeDetail({ restoreFocus: false });
   const query = state.q.toLowerCase();
@@ -146,20 +154,23 @@ function search({ revealResults = false } = {}) {
     (!featureNames || featureNames.has(type.name)) &&
     (state.view !== "saved" || state.saved.has(type.name))
   ).map((type) => type.id);
-  state.limit = 100;
-  $("list").scrollTop = 0;
+  if (!preserveList) {
+    state.limit = 100;
+    $("list").scrollTop = 0;
+  }
   $("clear-search").hidden = !state.q;
   $("meta").textContent = `${fmt(state.filtered.length)} ${state.filtered.length === 1 ? "result" : "results"}${state.q ? ` for "${state.q}"` : " in this view"}`;
   $("list-total").textContent = fmt(state.filtered.length);
-  renderList({ animate: true });
+  renderList({ animate: !preserveList });
 }
 
 function renderList({ animate = false } = {}) {
   const ids = state.filtered.slice(0, state.limit);
+  if (!ids.includes(state.focusedResult)) state.focusedResult = ids.includes(state.selected) ? state.selected : ids[0] ?? null;
   $("list").innerHTML = ids.map((id) => {
     const type = state.types.get(id);
     const selected = state.selected === id;
-    return `<button class="row${selected ? " active" : ""}" data-id="${id}"${selected ? ' aria-current="true"' : ""} title="${esc(type.name)}"><span class="type-icon">${icon("box")}</span><span class="row-copy"><span class="nm">${mark(type.short)}</span><span class="ns">${mark(type.ns || "Global namespace")}</span></span><span class="row-count" aria-label="${type.f} fields, ${type.m} methods">${fmt(type.f)}f &middot; ${fmt(type.m)}m</span>${icon("arrow", "row-arrow")}</button>`;
+    return `<button class="row${selected ? " active" : ""}" data-id="${id}" tabindex="${id === state.focusedResult ? 0 : -1}"${selected ? ' aria-current="true"' : ""} title="${esc(type.name)}"><span class="type-icon">${icon("box")}</span><span class="row-copy"><span class="nm">${mark(type.short)}</span><span class="ns">${mark(type.ns || "Global namespace")}</span></span><span class="row-count" aria-label="${type.f} fields, ${type.m} methods">${fmt(type.f)}f &middot; ${fmt(type.m)}m</span>${icon("arrow", "row-arrow")}</button>`;
   }).join("");
   if (state.filtered.length > ids.length) {
     $("list").insertAdjacentHTML("beforeend", `<button class="load-more" data-more>Show more <span>(${fmt(state.filtered.length - ids.length)} remaining)</span></button>`);
@@ -175,23 +186,40 @@ function updateSelection() {
   for (const row of $("list").querySelectorAll(".row")) {
     const active = Number(row.dataset.id) === state.selected;
     row.classList.toggle("active", active);
+    row.tabIndex = Number(row.dataset.id) === state.focusedResult ? 0 : -1;
     if (active) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
   }
 }
 
-async function select(id, { openMobile = true } = {}) {
+// Loading a detail must not undo a later focus, navigation, or scroll action.
+let userIntent = 0;
+for (const eventName of ["keydown", "pointerdown", "focusin", "wheel"]) {
+  document.addEventListener(eventName, (event) => { if (event.isTrusted) userIntent++; }, { capture: true, passive: true });
+}
+window.addEventListener("blur", () => userIntent++);
+
+function focusVisible(element) {
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+async function select(id, { openMobile = true, focusDetail = openMobile && mobile.matches } = {}) {
   const indexed = state.types.get(id);
   if (!indexed) return;
   const request = ++state.request;
   state.selected = id;
+  state.focusedResult = id;
   state.currentType = null;
   state.memberTab = "all";
   state.memberQuery = "";
   updateSelection();
   if (openMobile) $("split").classList.add("detail-open");
   $("detail").setAttribute("aria-busy", "true");
-  $("detail").innerHTML = '<div class="detail-loading" role="status"><span class="sr-only">Loading type details</span><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div></div>';
+  $("detail").innerHTML = '<div class="detail-loading" aria-hidden="true"><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div></div>';
+  $("detail-status").textContent = `Loading ${indexed.short} details.`;
+  const focusIntent = userIntent;
+  let heading;
   try {
     const types = await chunk(Math.floor(id / state.chunkSize));
     if (request !== state.request) return;
@@ -200,12 +228,18 @@ async function select(id, { openMobile = true } = {}) {
     state.currentType = type;
     $("detail").innerHTML = renderType(type);
     $("detail").scrollTop = 0;
-    if (openMobile && mobile.matches) $("type-title").focus({ preventScroll: true });
+    heading = $("type-title");
+    $("detail-status").textContent = `${type.short} loaded. ${$("member-status").textContent}`;
   } catch (error) {
     if (request !== state.request) return;
-    $("detail").innerHTML = `<div class="detail-empty"><div class="empty-symbol">${icon("box")}</div><h2>That didn't load.</h2><p>${esc(error.message)}. Your place is saved; give it another try.</p><button class="text-button" data-retry="${id}">Retry loading</button><button class="text-button" data-back>Back to types</button></div>`;
+    $("detail").innerHTML = `<div class="detail-empty"><div class="empty-symbol">${icon("box")}</div><h2 id="detail-error-title" tabindex="-1">That didn't load.</h2><p>${esc(error.message)}. Your place is saved; give it another try.</p><button class="text-button" data-retry="${id}">Retry loading</button><button class="text-button" data-back>Back to types</button></div>`;
+    heading = $("detail-error-title");
+    $("detail-status").textContent = `Could not load ${indexed.short}. ${error.message}. Retry loading is available.`;
   } finally {
-    if (request === state.request) $("detail").setAttribute("aria-busy", "false");
+    if (request === state.request) {
+      $("detail").setAttribute("aria-busy", "false");
+      if (heading && focusDetail && focusIntent === userIntent && !$("shortcuts-dialog").open && (!mobile.matches || $("split").classList.contains("detail-open"))) focusVisible(heading);
+    }
   }
 }
 
@@ -215,12 +249,13 @@ function renderType(type) {
   const isSaved = state.saved.has(type.name);
   const system = state.view === "features" ? gameSystems.find((entry) => entry.id === state.feature) : null;
   const feature = system?.types.find((entry) => entry.name === type.name);
+  const members = renderMembers(type);
   return `<div class="detail-content"><div class="detail-topline"><div class="detail-breadcrumb">${icon("box")}<span>${esc(type.namespace || "Global namespace")}</span><span>/</span><span>Type definition</span></div><button class="detail-back" data-back>${icon("back")}Back to types</button><div class="detail-actions"><button class="icon-button" data-copy-type aria-label="Copy C++ type name" title="Copy C++ type name">${icon("copy")}</button><button class="icon-button${isSaved ? " is-saved" : ""}" id="save-type" data-save aria-pressed="${isSaved}" aria-label="${isSaved ? "Unsave" : "Save"} type" title="${isSaved ? "Unsave" : "Save"} type">${icon("bookmark")}</button></div></div>
     <div class="detail-title-row"><div class="detail-title-icon">${icon("box")}</div><div><h2 id="type-title" tabindex="-1">${mark(type.short)}</h2><code class="d-cpp">struct ${esc(type.cpp)}</code></div></div>
     <div class="type-summary"><span class="summary-chip"><b>${fmt(fields.length)}</b> fields</span><span class="summary-chip"><b>${fmt(methods.length)}</b> methods</span><span class="summary-divider"></span><span>IL2CPP type</span></div>
     ${feature ? `<aside class="feature-context" aria-label="Feature exploration hint"><div><span class="eyebrow">${esc(system.title)} / START HERE</span><p>${esc(feature.note)}</p></div><button data-member-focus="${esc(feature.member)}">Find ${esc(feature.member)}${icon("search")}</button></aside>` : ""}
-    <div class="member-toolbar"><div class="member-tabs" role="group" aria-label="Member view"><button class="member-tab active" data-tab="all" aria-pressed="true">Overview</button><button class="member-tab" data-tab="fields" aria-pressed="false">Fields <span>${fields.length}</span></button><button class="member-tab" data-tab="methods" aria-pressed="false">Methods <span>${methods.length}</span></button></div><label class="sr-only" for="member-q">Filter members</label><input class="member-filter" id="member-q" type="search" placeholder="Filter members..." autocomplete="off" spellcheck="false" aria-controls="members" /></div>
-    <div id="members">${renderMembers(type)}</div><p class="detail-note">${icon("code")}Dataset snapshot, not a live game connection. Click an address to copy.</p></div>`;
+    <div class="member-toolbar"><div class="member-tabs" role="group" aria-label="Member view"><button class="member-tab active" data-tab="all" aria-pressed="true">Overview</button><button class="member-tab" data-tab="fields" aria-pressed="false">Fields <span>${fields.length}</span></button><button class="member-tab" data-tab="methods" aria-pressed="false">Methods <span>${methods.length}</span></button></div><label class="sr-only" for="member-q">Filter members</label><input class="member-filter" id="member-q" type="search" placeholder="Filter members..." autocomplete="off" spellcheck="false" aria-controls="members" aria-describedby="member-status" /></div>
+    <p class="sr-only" id="member-status" role="status" aria-live="polite" aria-atomic="true">${esc(members.status)}</p><div id="members">${members.html}</div><p class="detail-note">${icon("code")}Dataset snapshot, not a live game connection. Click an address to copy.</p></div>`;
 }
 
 function renderMembers(type) {
@@ -248,7 +283,18 @@ function renderMembers(type) {
     out.push("</tbody></table></div></section>");
   }
   if (!out.length) out.push(`<div class="hint"><strong>${needle ? "No matching members." : "A quiet corner of the SDK."}</strong>${needle ? "Try another name, type, or address." : `No ${state.memberTab === "all" ? "members" : state.memberTab} resolved for this type.`}</div>`);
-  return out.join("");
+  const fieldCount = state.memberTab === "methods" ? 0 : fields.length;
+  const methodCount = state.memberTab === "fields" ? 0 : methods.length;
+  const count = fieldCount + methodCount;
+  const view = { all: "Overview", fields: "Fields", methods: "Methods" }[state.memberTab];
+  const summary = count ? `${fmt(count)} ${needle ? "matching " : ""}${count === 1 ? "member" : "members"} (${fmt(fieldCount)} ${fieldCount === 1 ? "field" : "fields"}, ${fmt(methodCount)} ${methodCount === 1 ? "method" : "methods"})` : "No matching members";
+  return { html: out.join(""), status: `${view}: ${summary}${needle ? ` for "${state.memberQuery}"` : ""}.` };
+}
+
+function updateMembers() {
+  const members = renderMembers(state.currentType);
+  $("members").innerHTML = members.html;
+  $("member-status").textContent = members.status;
 }
 
 function renderFeatures() {
@@ -296,27 +342,53 @@ function updateSavedCount() {
   $("saved-count").textContent = fmt(available.length);
 }
 
+function refreshSaved() {
+  const saved = state.currentType && state.saved.has(state.currentType.name);
+  const button = $("save-type");
+  if (button) {
+    button.classList.toggle("is-saved", saved);
+    button.setAttribute("aria-pressed", String(saved));
+    button.setAttribute("aria-label", `${saved ? "Unsave" : "Save"} type`);
+    button.title = `${saved ? "Unsave" : "Save"} type`;
+  }
+  updateSavedCount();
+  if (state.view !== "saved") return;
+  const focused = document.activeElement;
+  const inList = $("list").contains(focused);
+  const focusedId = Number(focused.closest(".row")?.dataset.id);
+  const position = state.filtered.indexOf(focusedId);
+  search({ preserveList: true });
+  if (!saved && mobile.matches) closeDetail({ restoreFocus: $("detail").contains(focused) });
+  if (inList) {
+    const id = state.filtered.includes(focusedId) ? focusedId : state.filtered[Math.max(0, Math.min(position, state.filtered.length - 1))];
+    const target = $("list").querySelector(`[data-id="${id}"]`) || $("list").querySelector("button");
+    if (target) focusVisible(target);
+  }
+}
+
 function toggleSaved() {
   const type = state.currentType;
   if (!type) return;
+  state.saved = readSaved(state.saved);
   const saved = !state.saved.has(type.name);
+  savedEdits.set(type.name, saved);
   if (saved) state.saved.add(type.name);
   else state.saved.delete(type.name);
   let persisted = true;
-  try { localStorage.setItem(savedKey, JSON.stringify([...state.saved])); }
-  catch { persisted = false; }
-  const button = $("save-type");
-  button.classList.toggle("is-saved", saved);
-  button.setAttribute("aria-pressed", String(saved));
-  button.setAttribute("aria-label", `${saved ? "Unsave" : "Save"} type`);
-  button.title = `${saved ? "Unsave" : "Save"} type`;
-  updateSavedCount();
-  if (state.view === "saved") {
-    search();
-    if (!saved && mobile.matches) closeDetail();
+  try {
+    localStorage.setItem(savedKey, JSON.stringify([...state.saved]));
+    savedEdits.clear();
   }
+  catch { persisted = false; }
+  refreshSaved();
   toast(persisted ? (saved ? "Added to your saved types" : "Removed from saved types") : "Updated for this visit. Browser storage is unavailable.");
 }
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== savedKey && event.key !== null) return;
+  state.saved = readSaved(state.saved);
+  refreshSaved();
+});
 
 let toastTimer;
 function toast(message) {
@@ -338,8 +410,7 @@ function closeDetail({ restoreFocus = true } = {}) {
   $("split").classList.remove("detail-open");
   if (restoreFocus && wasOpen && mobile.matches) {
     const selected = $("list").querySelector(`[data-id="${state.selected}"]`);
-    if (selected) selected.focus({ preventScroll: true });
-    else $("q").focus({ preventScroll: true });
+    focusVisible(selected || $("q"));
   }
 }
 
@@ -394,12 +465,12 @@ document.addEventListener("click", (event) => {
     }
     state.memberQuery = target.dataset.memberFocus;
     $("member-q").value = state.memberQuery;
-    $("members").innerHTML = renderMembers(state.currentType);
+    updateMembers();
     $("member-q").focus({ preventScroll: true });
     $("member-q").scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" });
     reveal($("members"));
   }
-  else if (target.dataset.id !== undefined) select(Number(target.dataset.id));
+  else if (target.dataset.id !== undefined) select(Number(target.dataset.id), { focusDetail: mobile.matches || event.detail === 0 });
   else if (target.dataset.filter) {
     state.filter = target.dataset.filter;
     for (const button of document.querySelectorAll("[data-filter]")) {
@@ -413,7 +484,7 @@ document.addEventListener("click", (event) => {
       button.classList.toggle("active", button === target);
       button.setAttribute("aria-pressed", String(button === target));
     }
-    $("members").innerHTML = renderMembers(state.currentType);
+    updateMembers();
     reveal($("members"));
   } else if (target.hasAttribute("data-save")) toggleSaved();
   else if (target.hasAttribute("data-copy-type")) copy(state.currentType.cpp);
@@ -421,7 +492,7 @@ document.addEventListener("click", (event) => {
   else if (target.hasAttribute("data-back")) closeDetail();
   else if (target.hasAttribute("data-reset")) resetFilters();
   else if (target.hasAttribute("data-more")) more();
-  else if (target.dataset.retry !== undefined) select(Number(target.dataset.retry));
+  else if (target.dataset.retry !== undefined) select(Number(target.dataset.retry), { focusDetail: true });
   else if (target.hasAttribute("data-shortcuts")) $("shortcuts-dialog").showModal();
 });
 
@@ -441,11 +512,17 @@ $("namespace").addEventListener("change", () => { state.namespace = $("namespace
 $("detail").addEventListener("input", (event) => {
   if (event.target.id !== "member-q" || !state.currentType) return;
   state.memberQuery = event.target.value.trim();
-  $("members").innerHTML = renderMembers(state.currentType);
+  updateMembers();
+});
+$("list").addEventListener("focusin", (event) => {
+  const row = event.target.closest(".row");
+  if (!row) return;
+  state.focusedResult = Number(row.dataset.id);
+  updateSelection();
 });
 $("list").addEventListener("scroll", () => {
   const list = $("list");
-  if (list.scrollTop + list.clientHeight >= list.scrollHeight - 70) more();
+  if (!document.activeElement.hasAttribute("data-more") && list.scrollTop + list.clientHeight >= list.scrollHeight - 70) more();
 }, { passive: true });
 $("close-shortcuts").addEventListener("click", () => $("shortcuts-dialog").close());
 $("shortcuts-dialog").addEventListener("click", (event) => {
@@ -461,13 +538,12 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault(); $("q").focus(); $("q").select(); return;
   }
   if (dialogOpen) return;
-  if (event.key === "/" && !editing) { event.preventDefault(); $("q").focus(); return; }
-  if (event.key === "?" && !editing) { event.preventDefault(); $("shortcuts-dialog").showModal(); return; }
+  if ((event.ctrlKey || event.metaKey) && event.key === "/") { event.preventDefault(); $("shortcuts-dialog").showModal(); return; }
   if (event.key === "Escape") {
     clearTimeout(searchTimer);
     if (event.target.id === "member-q") {
       event.target.value = state.memberQuery = "";
-      $("members").innerHTML = renderMembers(state.currentType);
+      updateMembers();
     } else if (state.q) {
       $("q").value = state.q = ""; search(); $("q").focus();
     } else if (mobile.matches) closeDetail();
@@ -490,7 +566,7 @@ document.addEventListener("keydown", (event) => {
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
   } else if (event.key === "Enter" && event.target === $("q") && state.filtered.length) {
-    event.preventDefault(); select(state.filtered[0]);
+    event.preventDefault(); select(state.filtered[0], { focusDetail: true });
   }
 });
 

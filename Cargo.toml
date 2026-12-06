@@ -1,6 +1,6 @@
 [package]
 name = "azursdk"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Azur Promilia IL2CPP SDK generator + metadata/offset dumper"
 license = "MIT"
@@ -16,6 +16,12 @@ name = "azursdk"
 path = "src/bin/azursdk.rs"
 
 [dependencies]
+
+[target.'cfg(windows)'.dependencies]
+tao = "0.38"
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+rfd = "0.18"
+serde_json = "1"
 
 [profile.release]
 opt-level = 3

@@ -59,8 +59,8 @@
         <div class="dataset-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="dataset-foot"><span>Image base</span><code id="image-base">...</code></div>
       </div>
-      <button class="shortcut-button" data-shortcuts><svg class="icon"><use href="#i-keyboard"/></svg><span>Help &amp; shortcuts</span><kbd>?</kbd></button>
-      <div class="sidebar-signoff">Made for the curious.<span>v0.1.1</span></div>
+      <button class="shortcut-button" data-shortcuts><svg class="icon"><use href="#i-keyboard"/></svg><span>Help &amp; shortcuts</span><kbd>Ctrl /</kbd></button>
+      <div class="sidebar-signoff">Made for the curious.<span>v0.2.0</span></div>
     </div>
   </aside>
 
@@ -93,6 +93,7 @@
           <div class="filters" role="group" aria-label="Filter types"><button class="filter active" data-filter="all" aria-pressed="true">All types</button><button class="filter" data-filter="fields" aria-pressed="false">With fields</button><button class="filter" data-filter="methods" aria-pressed="false">With methods</button></div>
           <span class="result-summary" id="meta" role="status">Preparing your workspace...</span>
         </div>
+        <p class="sr-only" id="detail-status" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="split" id="split">
           <section class="type-browser" aria-label="Type browser">
             <div class="list-heading"><span>TYPE INDEX</span><span id="list-total">--</span></div>
@@ -110,6 +111,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-heading"><div><span class="eyebrow">START HERE, THEN GO FASTER</span><h2 id="shortcuts-title">Help &amp; shortcuts.</h2></div><button class="icon-button" id="close-shortcuts" aria-label="Close help"><svg class="icon"><use href="#i-close"/></svg></button></div><p class="dialog-note">Search a type or namespace, open a result, then filter its fields and methods. Bookmarks stay in this browser. This is a dataset snapshot, not a live game connection.</p><div class="dialog-links"><a href="https://github.com/ahbabahsb01/azurSDK#run-on-windows" target="_blank" rel="noopener noreferrer">Read the guide<svg class="icon"><use href="#i-external"/></svg></a><a href="https://github.com/ahbabahsb01/azurSDK/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows app<svg class="icon"><use href="#i-external"/></svg></a></div><dl class="shortcut-list"><div><dt>Find a type</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd> or <kbd>/</kbd></dd></div><div><dt>Move through results</dt><dd><kbd>&uarr;</kbd><kbd>&darr;</kbd></dd></div><div><dt>Open focused result</dt><dd><kbd>Enter</kbd></dd></div><div><dt>Clear search / back to list</dt><dd><kbd>Esc</kbd></dd></div><div><dt>Open help and shortcuts</dt><dd><kbd>?</kbd></dd></div></dl><p class="dialog-note">On macOS, use Command instead of Ctrl.</p></dialog>
+   <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-heading"><div><span class="eyebrow">START HERE, THEN GO FASTER</span><h2 id="shortcuts-title">Help &amp; shortcuts.</h2></div><button class="icon-button" id="close-shortcuts" aria-label="Close help"><svg class="icon"><use href="#i-close"/></svg></button></div><p class="dialog-note">Search a type or namespace, open a result, then filter its fields and methods. Use Tab to leave the results; Enter opens a type and moves focus to its details. Bookmarks stay in this browser. This is a dataset snapshot, not a live game connection.</p><div class="dialog-links"><a href="https://github.com/ahbabahsb01/azurSDK#run-on-windows" target="_blank" rel="noopener noreferrer">Read the guide<svg class="icon"><use href="#i-external"/></svg></a><a href="https://github.com/ahbabahsb01/azurSDK/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows app<svg class="icon"><use href="#i-external"/></svg></a></div><dl class="shortcut-list"><div><dt>Find a type</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd></dd></div><div><dt>Move through results</dt><dd><kbd>&uarr;</kbd><kbd>&darr;</kbd></dd></div><div><dt>Open focused result</dt><dd><kbd>Enter</kbd></dd></div><div><dt>Clear search / back to list</dt><dd><kbd>Esc</kbd></dd></div><div><dt>Open help and shortcuts</dt><dd><kbd>Ctrl</kbd><kbd>/</kbd></dd></div></dl><p class="dialog-note">On macOS, use Command instead of Ctrl.</p></dialog>
 </body>
 </html>

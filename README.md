@@ -21,9 +21,16 @@
 | Generate an SDK for my installed game build | [Download the Windows app](https://github.com/ahbabahsb01/azurSDK/releases/latest), then follow the steps below. |
 | Build or contribute to the tool | Jump to [Build from source](#build-from-source). |
 
-The Windows app is a **portable command-line tool**, not a graphical launcher.
-It reads the installed game files and exports a C++17 header, JSON, or web dataset.
+The Windows app opens a **desktop export window**. Choose the game, destination,
+and format, then follow progress and open the result. The recommended export is
+a C++17 SDK folder with a searchable offline catalog and headers by namespace.
+The same executable also supports command-line exports and a terminal wizard.
 The Explorer shows a published dataset snapshot; it does not connect to your running game.
+
+The desktop window uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/),
+normally present on Windows 10/11. The app reports when it is missing; install
+Microsoft's runtime and reopen the app. CLI exports and `--wizard` remain usable
+without the desktop runtime.
 
 ## Run on Windows
 
@@ -33,14 +40,35 @@ or Python. Normal SDK generation does not require the game to be running.
 
 1. Open the [latest release](https://github.com/ahbabahsb01/azurSDK/releases/latest) and download the `azurSDK-...-win64.zip` asset. The GitHub **Source code** archives are not the ready-to-run app.
 2. Use **Extract All** and open the extracted folder. Choose a location you can write to, rather than `Program Files`. Do not run the executable from inside the ZIP preview.
-3. Double-click `azursdk.exe`. If one installation is detected, generation starts automatically.
-4. If several installations are listed, enter a number. If none are found, paste the game folder containing `GameAssembly.dll` and the game's data folder. Windows **Copy as path** quotes are accepted; type `q` to cancel.
-5. Wait for `done` or `up to date`. The app shows the full output path. Press Enter to close the window.
+3. Double-click `azursdk.exe`. The desktop window searches for installations; review the selected game folder before exporting.
+4. Pick a detected installation or browse to your own game folder. Choose the folder containing `GameAssembly.dll` and the game's data folder. A custom drive or renamed parent folder is supported; no fixed `C:` or `F:` path is required. Windows **Copy as path** quotes are accepted.
+5. Keep **SDK folder** selected for the recommended layout, choose the destination, and start the export. Follow the status and progress log without closing the app during generation.
+6. Choose **Open output** to see the files, or **Open guide** to browse the offline catalog and include instructions.
 
-The default result is `sdk.hpp` in the **current working folder**, usually the
-extracted folder when double-clicking. `sdk.hpp.manifest` sits beside it and
-records the game build and generation options. Keep the two files together.
-If the header is deleted, the next run recreates it.
+The desktop destination defaults to **Documents\azurSDK\SDK** in your Windows
+Documents folder, including redirected Documents locations. You can choose
+another writable destination outside the game installation. The app does not
+start an export just because a game was detected.
+
+```text
+SDK/
+  START.html                     Offline search and include guide
+  sdk.hpp                        Umbrella include for the complete SDK
+  build.json                     Build fingerprints, options, and counts
+  manifest.txt                   Content hashes used for regeneration
+  include/
+    common.hpp                   Shared types and constants
+    il2cpp_api.hpp               IL2CPP API RVAs
+    namespaces/
+      Azur_Gameplay_PlayerModule.hpp  One header per namespace
+      ...
+```
+
+Open `START.html` directly in your browser; this catalog needs no server or
+network. Add the SDK folder to your C++ include path and use `#include "sdk.hpp"`,
+or use the exact standalone namespace include shown in the catalog. `sdk.hpp`
+is now a small umbrella header for a folder export. Explicit `.hpp` commands
+continue to produce the single-file format.
 
 ## Command-line quick start
 
@@ -48,21 +76,24 @@ Open PowerShell in the extracted folder. Use `.\azursdk.exe` rather than
 `azursdk`; PowerShell needs the `.\` prefix for executables in the current folder.
 
 ```powershell
-# Guided setup, the same as double-clicking
+# Desktop window, the same as double-clicking
 .\azursdk.exe
 
-# List detected installations, or generate a header automatically
+# Guided setup inside an interactive terminal
+.\azursdk.exe --wizard
+
+# List detected installations, or generate the recommended SDK folder
 .\azursdk.exe detect
-.\azursdk.exe sdk.hpp
+.\azursdk.exe exports\SDK
 
 # Choose the game and output folder explicitly (replace the example path)
-.\azursdk.exe --install "C:\Games\Azur Promilia" "exports\player.hpp" --filter Player
+.\azursdk.exe --install "D:\My Games\Azur Promilia" "exports\PlayerSDK" --filter Player
 
 # Show all options without reading game files or generating output
 .\azursdk.exe --help
 ```
 
-The app prints seven stages with timings, the destination, and errors with a
+Command-line generation prints seven stages with timings, the destination, and errors with a
 recovery hint. Parent folders for exports are created automatically. If multiple
 game builds are installed, use `--install` to avoid choosing the wrong build.
 Alternatively, set `AZUP_GAME_DIR` to one game folder.
@@ -71,9 +102,15 @@ Alternatively, set `AZUP_GAME_DIR` to one game folder.
 
 | Command | Result |
 |---|---|
+| `.\azursdk.exe exports\SDK` | SDK folder with namespace headers, `build.json`, and offline `START.html` |
 | `.\azursdk.exe sdk.hpp` | C++17 header with `off_*` field offsets and `fn_*` method RVAs |
-| `.\azursdk.exe dump.json --format json` | One JSON document for tooling and comparisons |
-| `.\azursdk.exe docs/data --format web` | `index.json`, `types-NNNN.json` chunks, and `manifest.txt` for the Explorer |
+| `.\azursdk.exe dump.json` | One JSON document for tooling and comparisons |
+| `.\azursdk.exe exports\web-data --format web` | `index.json`, `types-NNNN.json` chunks, and `manifest.txt` for the Explorer |
+
+An output ending in `.hpp` or `.h` selects the single header; `.json` selects
+JSON; other paths select an SDK folder. `--format sdk|hpp|json|web` overrides
+that choice. CLI destinations are relative to the current working folder;
+the desktop app starts with your Documents destination instead.
 
 `--filter Player` restricts the export to matching type or namespace names.
 `--helpers` includes generated helper types normally left out.
@@ -83,16 +120,23 @@ Set `NO_COLOR=1` to disable terminal colors; redirected output is already uncolo
 ### Updates and regeneration
 
 An existing export is reused only when the game fingerprints, generator version,
-format, filter, helper setting, and required output files match. Older manifests
-are regenerated once. A changed filter or missing web chunk is not treated as
-"up to date".
+format, filter, helper setting, and every recorded content hash match. Older
+manifests are regenerated once. A damaged file, changed filter, or missing chunk
+triggers regeneration.
+
+Exports are staged before replacement. A handled write or publication failure
+preserves the previous result, and complete folder replacement removes obsolete
+generated files. Nonempty output folders must belong to azurSDK; unrelated files
+are kept safe by rejecting the replacement. Store your own source and notes
+outside the generated folder. If Windows keeps an old export locked after a
+successful replacement, the log identifies the retained backup folder.
 
 ```powershell
 # Regenerate even when nothing appears to have changed
-.\azursdk.exe sdk.hpp --force
+.\azursdk.exe exports\SDK --force
 
 # Check for game updates every 30 seconds; stop with Ctrl+C
-.\azursdk.exe sdk.hpp --watch --interval 30
+.\azursdk.exe exports\SDK --watch --interval 30
 ```
 
 Watch mode skips unchanged results instead of rewriting them on every check.
@@ -115,10 +159,10 @@ dataset build, not necessarily your current game patch.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+K` / `Cmd+K` or `/` | Focus type search |
+| `Ctrl+K` / `Cmd+K` | Focus type search |
 | Up / Down, then Enter | Navigate and open results |
 | Escape | Clear the current search or return to the mobile list |
-| `?` | Open help and keyboard shortcuts |
+| `Ctrl+/` / `Cmd+/` | Open help and keyboard shortcuts |
 
 For a local copy, serve `docs/` over HTTP rather than opening `index.html` directly:
 
@@ -136,10 +180,14 @@ The published web dataset changes only when its files are regenerated and deploy
 | What happened | What to do |
 |---|---|
 | No installation detected | Run `.\azursdk.exe detect`, or use `--install "C:\path\to\game"`. Choose the game folder, not the launcher executable. |
-| Several installations found | Choose a number in the wizard, or pass one concrete game folder with `--install`. A shared launcher folder may contain several builds. |
-| Cannot find the exported SDK | Read the absolute `output:` path or final result. Relative output names use the working folder, not necessarily the executable's folder. |
-| Access denied / write failed | Export into a writable folder and check whether another program has locked the destination. A partial write is an error, not success. |
-| Unknown option or format | Run `.\azursdk.exe --help`. Formats are exactly `hpp`, `json`, and `web`; options such as `--filter` need a value. |
+| Several installations found | Pick one in the desktop window or terminal wizard, or pass one concrete game folder with `--install`. A shared launcher folder may contain several builds. |
+| Cannot find the exported SDK | Use **Open output** in the desktop app or read the absolute CLI output path. The desktop default is Documents\azurSDK\SDK; CLI relative paths use the working folder. |
+| Double-click still shows `azurSDK 0.1.1` or a terminal-only header export | That executable is the previous release. Extract the latest ZIP to a new folder and launch its `azursdk.exe`; use `--version` to check it. An explicit `sdk.hpp` command still requests the single header. |
+| Desktop startup reports `0x8007139F` | Close other azurSDK windows and reopen the app. Its WebView2 profile is in use with different settings. This conflict does not require reinstalling an already detected runtime. |
+| Access denied / write failed | Export into a writable folder and check whether another program has locked the destination. The previous completed export is preserved on handled replacement failures. |
+| Output overlaps the game installation | Choose an export destination outside the game folder. Game inputs and their aliases cannot be overwritten by the generator. |
+| Output contains unrelated files | Select an empty output folder, or move your notes/source out of the generated folder before retrying. The generator does not delete unrelated files to make room. |
+| Unknown option or format | Run `.\azursdk.exe --help`. Formats are exactly `sdk`, `hpp`, `json`, and `web`; options such as `--filter` need a value. |
 | Decryption or metadata parsing fails | Use `GameAssembly.dll` and metadata from the same complete game build. If the patch is unsupported, report the build, tool version, command, and full error. |
 | Explorer shows no results | Clear the search and reset filters. Feature lab and Saved types intentionally show only a subset. Global search is for types, not all member names. |
 | Explorer cannot load its dataset | Use the hosted Explorer or a local HTTP server. Check that `docs/data/index.json` and the chunk files are present, then choose **Try again**. |
@@ -170,8 +218,8 @@ cargo test --all-targets --target-dir target
 The executable is `target\release\azursdk.exe`. `--target-dir target` makes this
 location explicit even if your Cargo configuration uses a shared target folder.
 Artifact-dependent tests return early when the corresponding game files are absent.
-To also exercise generation, caching, all export formats, and failed `crack`
-writes against your own installed game:
+To also exercise generation, integrity checks, safe destinations, all export
+formats, and failed `crack` writes against your own installed game:
 
 ```powershell
 $env:AZUP_TEST_GAME_DIR = "C:\Games\Azur Promilia"
@@ -201,14 +249,20 @@ not absolute process addresses.
 
 | Path | Purpose |
 |---|---|
-| `src/bin/azursdk.rs` | Wizard, argument validation, command dispatch |
+| `src/bin/azursdk.rs`, `src/desktop.rs`, `src/desktop.html` | Desktop host and workspace, terminal wizard, argument validation, command dispatch |
 | `src/gen.rs` | Install detection, generation pipeline, manifests, watch mode |
-| `src/ui.rs` | Console progress and result messages |
+| `src/output.rs` | Destination validation, staging, content integrity, replacement and rollback |
+| `src/ui.rs` | Console progress and desktop observer messages |
 | `src/il2cpp.rs`, `src/vm.rs` | Metadata tables and per-build decryption |
-| `src/offsets.rs`, `src/sdk.rs`, `src/export.rs` | Resolution and output formats |
+| `src/offsets.rs`, `src/sdk.rs`, `src/package.rs`, `src/export.rs` | Resolution, shared header model, SDK package, and data formats |
 | `src/cli.rs`, `src/runtime.rs` | Advanced commands and read-only process inspection |
 | `docs/` | Static Explorer and published dataset |
 | `assets/`, `build.rs` | Branding and embedded Windows resources |
 | `tools/make_icon.py` | Regenerate matching PNG, SVG, and ICO assets |
+
+The generation core includes its own PE reader, metadata parser, SHA-256, and a
+minimal x86-64 emulator for the metadata VM. The Windows desktop host uses
+Tao/Wry, native file dialogs, and JSON messages; its interface is embedded in the
+executable and does not load a remote website.
 
 </details>

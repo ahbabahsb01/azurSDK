@@ -62,18 +62,19 @@ impl Namer {
     }
 
     pub fn unique(&mut self, base: String) -> String {
-        match self.seen.get_mut(&base) {
-            None => {
-                self.seen.insert(base.clone(), 1);
-                base
-            }
-            Some(n) => {
-                *n += 1;
-                let name = format!("{base}_{n}");
-                self.seen.insert(name.clone(), 1);
-                name
-            }
+        if !self.seen.contains_key(&base) {
+            self.seen.insert(base.clone(), 1);
+            return base;
         }
+        let mut n = self.seen[&base] + 1;
+        let mut name = format!("{base}_{n}");
+        while self.seen.contains_key(&name) {
+            n += 1;
+            name = format!("{base}_{n}");
+        }
+        self.seen.insert(base, n);
+        self.seen.insert(name.clone(), 1);
+        name
     }
 }
 
@@ -90,6 +91,41 @@ pub fn generate(meta: &Metadata, dll: &Pe, filter: Option<&str>) -> Res<String> 
 }
 
 pub fn generate_with(meta: &Metadata, dll: &Pe, opts: &Options) -> Res<String> {
+    let rendered = render(meta, dll, opts)?;
+    let mut out = String::from(PREAMBLE);
+    out.push_str("namespace sdk {\n");
+    out.push_str(&rendered.common);
+    for ty in &rendered.types {
+        out.push_str(&ty.definition);
+    }
+    out.push_str(&rendered.api);
+    out.push_str("\n} // namespace sdk\n");
+    Ok(out)
+}
+
+pub(crate) const PREAMBLE: &str = "// azurSDK -- generated IL2CPP SDK for Azur Promilia (internal use).\n\
+// Offsets are from the object base; RVA is relative to the module image base.\n\
+// Regenerate after every game patch: azursdk <output> --install <game-dir> --force\n\
+#pragma once\n#include <cstdint>\n\n";
+
+pub(crate) struct RenderedType {
+    pub name: String,
+    pub namespace: String,
+    pub cpp: String,
+    pub fields: usize,
+    pub methods: usize,
+    pub definition: String,
+}
+
+pub(crate) struct RenderedSdk {
+    pub common: String,
+    pub api: String,
+    pub api_exports: usize,
+    pub types: Vec<RenderedType>,
+}
+
+/// Resolve once and assign names in metadata order, shared by both header layouts.
+pub(crate) fn render(meta: &Metadata, dll: &Pe, opts: &Options) -> Res<RenderedSdk> {
     let fields = offsets::field_offsets(meta, dll, opts.filter)?;
     let methods = offsets::resolve_method_rvas(meta, dll, opts.filter)?;
 
@@ -108,15 +144,11 @@ pub fn generate_with(meta: &Metadata, dll: &Pe, opts: &Options) -> Res<String> {
     let d = &meta.data;
     let u32d = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
 
-    let mut out = String::new();
-    out.push_str("// azurSDK -- generated IL2CPP SDK for Azur Promilia (internal use).\n");
-    out.push_str("// Offsets are from the object base; RVA is relative to the module image base.\n");
-    out.push_str("// Regenerate after every game patch: azursdk <game-dir> --force\n");
-    out.push_str("#pragma once\n#include <cstdint>\n\n");
-    out.push_str(&format!("namespace sdk {{\nconstexpr uintptr_t kImageBase = 0x{:X};\n\n", dll.image_base));
-    out.push_str("using off_t = uint32_t;\nusing rva_t = uint32_t;\n\n");
-
-
+    let common = format!(
+        "constexpr uintptr_t kImageBase = 0x{:X};\n\nusing off_t = uint32_t;\nusing rva_t = uint32_t;\n\n",
+        dll.image_base
+    );
+    let mut types = Vec::new();
     let mut struct_namer = Namer::new();
     for t in 0..tn {
         let te = toff as usize + t * tstride;
@@ -135,14 +167,14 @@ pub fn generate_with(meta: &Metadata, dll: &Pe, opts: &Options) -> Res<String> {
             continue;
         }
         let sname = struct_namer.unique(sanitize(&full.replace('.', "_")));
-        out.push_str(&format!("// {full}\nstruct {sname} {{\n"));
+        let mut out = format!("// {full}\nstruct {sname} {{\n");
         let mut namer = Namer::new();
         if let Some(fs) = fs {
             for f in fs {
                 let name = namer.unique(format!("off_{}", sanitize(&f.field_name)));
                 let st = if f.is_static { "static " } else { "" };
                 out.push_str(&format!(
-                    "    static constexpr off_t {name} = 0x{:X}; // {st}{} {}\n",
+                    "    static constexpr ::sdk::off_t {name} = 0x{:X}; // {st}{} {}\n",
                     f.offset, f.field_type, f.field_name
                 ));
             }
@@ -151,19 +183,42 @@ pub fn generate_with(meta: &Metadata, dll: &Pe, opts: &Options) -> Res<String> {
             for m in ms {
                 let name = namer.unique(format!("fn_{}", sanitize(&m.method_name)));
                 out.push_str(&format!(
-                    "    static constexpr rva_t {name} = 0x{:X}; // {} {}({})\n",
+                    "    static constexpr ::sdk::rva_t {name} = 0x{:X}; // {} {}({})\n",
                     m.rva, m.return_type, m.method_name, m.params.join(", ")
                 ));
             }
         }
         out.push_str("};\n\n");
-
+        types.push(RenderedType {
+            name: full,
+            namespace: ns,
+            cpp: sname,
+            fields: fs.map_or(0, |fs| fs.len()),
+            methods: ms.map_or(0, |ms| ms.len()),
+            definition: out,
+        });
     }
 
-    out.push_str("namespace il2cpp_api {\n");
-    for (name, rva) in dll.il2cpp_exports() {
-        out.push_str(&format!("    constexpr rva_t {} = 0x{:X};\n", sanitize(&name), rva));
+    let exports = dll.il2cpp_exports();
+    let mut api = String::from("namespace il2cpp_api {\n");
+    let mut namer = Namer::new();
+    for (name, rva) in &exports {
+        api.push_str(&format!("    constexpr ::sdk::rva_t {} = 0x{:X};\n", namer.unique(sanitize(name)), rva));
     }
-    out.push_str("}\n\n} // namespace sdk\n");
-    Ok(out)
+    api.push_str("}\n");
+    Ok(RenderedSdk { common, api, api_exports: exports.len(), types })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Namer;
+
+    #[test]
+    fn namer_skips_suffixes_already_used_as_names() {
+        let mut namer = Namer::new();
+        let names: Vec<_> = ["A", "A_2", "A", "A_3", "A_2", "A"]
+            .into_iter().map(|s| namer.unique(s.into())).collect();
+        assert_eq!(names, ["A", "A_2", "A_3", "A_3_2", "A_2_2", "A_4"]);
+        assert_eq!(names.iter().collect::<std::collections::HashSet<_>>().len(), names.len());
+    }
 }

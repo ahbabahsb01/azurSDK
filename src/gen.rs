@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::ui::{bytes, thousands, Ui};
-use crate::{cli, export, il2cpp, meta, pe, sdk, sha256, vm};
+use crate::{cli, export, il2cpp, meta, output, package, pe, sdk, sha256, vm};
 
 type Res<T> = Result<T, String>;
 
@@ -16,7 +16,7 @@ pub struct Args {
     pub watch: bool,
     pub interval: u64,
     pub include_helpers: bool,
-    /// Output format: "hpp" (C++ header), "json" (one document), or "web" (chunks).
+    /// Output format: "sdk" (folder), "hpp" (header), "json", or "web" (chunks).
     pub format: String,
 }
 
@@ -74,7 +74,7 @@ fn install_candidates() -> Vec<PathBuf> {
 /// A concrete game root, not a shared launcher folder containing several games.
 pub fn is_install(dir: &Path) -> bool {
     dir.join("GameAssembly.dll").is_file()
-        && cli::find_file(dir, "global-metadata.dat", 7).is_some()
+        && metadata_path(dir).is_some()
         && (has_entry(dir, "AzurPromilia") || has_entry(dir, "AZUPRO"))
 }
 
@@ -87,7 +87,7 @@ fn collect_installs(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     if depth == 0 { return; }
     if let Ok(entries) = std::fs::read_dir(dir) {
         let mut children: Vec<_> = entries.flatten().map(|entry| entry.path())
-            .filter(|path| path.is_dir()).collect();
+            .filter(|path| path.is_dir() && !path.is_symlink()).collect();
         children.sort();
         for child in children { collect_installs(&child, depth - 1, found); }
     }
@@ -96,7 +96,7 @@ fn collect_installs(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
 /// Resolve an explicit folder without pairing files from different installations.
 pub fn resolve_install(dir: &Path) -> Res<PathBuf> {
     if dir.join("GameAssembly.dll").is_file() {
-        if cli::find_file(dir, "global-metadata.dat", 7).is_none() {
+        if metadata_path(dir).is_none() {
             return Err(format!("global-metadata.dat not found under {}; select the complete game folder", dir.display()));
         }
         return Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()));
@@ -109,6 +109,31 @@ pub fn resolve_install(dir: &Path) -> Res<PathBuf> {
         _ => Err(format!("multiple installations under {}; select one game folder:\n{}", dir.display(),
             found.iter().map(|path| format!("  {}", path.display())).collect::<Vec<_>>().join("\n"))),
     }
+}
+
+/// Metadata must belong to this DLL, never to a complete nested installation.
+pub fn metadata_path(dir: &Path) -> Option<PathBuf> {
+    fn find(dir: &Path, depth: usize) -> Option<PathBuf> {
+        let direct = dir.join("global-metadata.dat");
+        if direct.is_file() { return Some(direct); }
+        if depth == 0 { return None; }
+        let mut children: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().map(|entry| entry.path())
+            .filter(|path| path.is_dir() && !path.is_symlink() && !path.join("GameAssembly.dll").is_file()).collect();
+        children.sort();
+        children.into_iter().find_map(|child| find(&child, depth - 1))
+    }
+    let direct = dir.join("global-metadata.dat");
+    if direct.is_file() { return Some(direct); }
+    // Unity stores metadata here regardless of the installation's drive or name.
+    // Check these exact paths before walking potentially large asset directories.
+    let mut children: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().map(|entry| entry.path())
+        .filter(|path| path.is_dir() && !path.is_symlink() && !path.join("GameAssembly.dll").is_file()).collect();
+    children.sort();
+    for child in children {
+        let metadata = child.join("il2cpp_data/Metadata/global-metadata.dat");
+        if metadata.is_file() { return Some(metadata); }
+    }
+    find(dir, 7)
 }
 
 /// Every distinct install found on this machine.
@@ -206,19 +231,7 @@ impl Fingerprint {
 }
 
 fn manifest_path(a: &Args) -> PathBuf {
-    if a.format == "web" { Path::new(&a.out).join("manifest.txt") }
-    else { PathBuf::from(format!("{}.manifest", a.out)) }
-}
-
-fn read_manifest(a: &Args) -> Option<Vec<(String, String)>> {
-    let s = std::fs::read_to_string(manifest_path(a)).ok()?;
-    let mut v = Vec::new();
-    for line in s.lines() {
-        if let Some((k, val)) = line.split_once('=') {
-            v.push((k.to_string(), val.to_string()));
-        }
-    }
-    Some(v)
+    output::manifest_path(Path::new(&a.out), matches!(a.format.as_str(), "sdk" | "web"))
 }
 
 fn generation_key(a: &Args, version: &str) -> String {
@@ -226,32 +239,29 @@ fn generation_key(a: &Args, version: &str) -> String {
 }
 
 fn manifest_matches(a: &Args, fp: &Fingerprint, version: &str) -> bool {
-    let Some(m) = read_manifest(a) else { return false };
-    let get = |k: &str| m.iter().find(|(mk, _)| mk == k).map(|(_, v)| v.as_str());
-    let exists = |path: &Path| path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0);
-    let complete = if a.format == "web" {
-        exists(&Path::new(&a.out).join("index.json")) && get("chunks")
-            .and_then(|v| v.parse::<usize>().ok())
-            .is_some_and(|chunks| (0..chunks).all(|n| exists(&Path::new(&a.out).join(format!("types-{n:04}.json")))))
-    } else { exists(Path::new(&a.out)) };
-    complete && get("generation_sha256") == Some(generation_key(a, version).as_str())
+    let Ok(m) = std::fs::read_to_string(manifest_path(a)) else { return false };
+    let get = |key: &str| m.lines().find_map(|line| line.strip_prefix(&format!("{key}=")));
+    get("generation_sha256") == Some(generation_key(a, version).as_str())
         && get("build_id") == Some(fp.build_id.as_str())
         && get("metadata_sha256") == Some(fp.metadata_sha.as_str())
         && get("module_sha256") == Some(fp.module_sha.as_str())
+        && output::intact(Path::new(&a.out), matches!(a.format.as_str(), "sdk" | "web"), &m)
 }
 
-fn write_manifest(a: &Args, fp: &Fingerprint, version: &str, chunks: usize) -> Res<()> {
-    let body = format!(
-        "build_id={}\nmetadata_sha256={}\nmodule_sha256={}\ngeneration_sha256={}\nchunks={}\n",
+fn manifest_body(a: &Args, fp: &Fingerprint, version: &str, chunks: usize, data: &Path) -> Res<String> {
+    let mut body = format!(
+        "azursdk_manifest=2\nbuild_id={}\nmetadata_sha256={}\nmodule_sha256={}\ngeneration_sha256={}\nchunks={}\n",
         fp.build_id, fp.metadata_sha, fp.module_sha, generation_key(a, version), chunks
     );
-    let path = manifest_path(a);
-    std::fs::write(&path, body).map_err(|e| format!("write {}: {e}", path.display()))
+    let files = output::digests(data, matches!(a.format.as_str(), "sdk" | "web"))?;
+    body.push_str(&format!("artifacts={}\n", files.len()));
+    for (name, digest) in files { body.push_str(&format!("artifact={digest}\t{name}\n")); }
+    Ok(body)
 }
 
 fn load_install(dir: &Path) -> Res<(Vec<u8>, Vec<u8>)> {
     let dll_p = dir.join("GameAssembly.dll");
-    let meta_p = cli::find_file(dir, "global-metadata.dat", 7)
+    let meta_p = metadata_path(dir)
         .ok_or_else(|| format!("global-metadata.dat not found under {}", dir.display()))?;
     let metadata = std::fs::read(&meta_p).map_err(|e| format!("read {}: {e}", meta_p.display()))?;
     let dll = std::fs::read(&dll_p).map_err(|e| format!("read {}: {e}", dll_p.display()))?;
@@ -275,20 +285,22 @@ fn ensure_decrypted(metadata: Vec<u8>, dll: &pe::Pe, ui: &Ui) -> Res<Vec<u8>> {
 /// Run the full pipeline once. `Ok(true)` = generated, `Ok(false)` = up to date.
 pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
     let t_all = Instant::now();
-    if !matches!(a.format.as_str(), "hpp" | "json" | "web") {
-        return Err(format!("unknown format {:?}; choose hpp, json, or web", a.format));
+    if !matches!(a.format.as_str(), "sdk" | "hpp" | "json" | "web") {
+        return Err(format!("unknown format {:?}; choose sdk, hpp, json, or web", a.format));
     }
-    let output = std::path::absolute(&a.out).map_err(|e| format!("resolve output path: {e}"))?;
-    let output = output.display().to_string();
 
     // 1: locate the install
     let t = Instant::now();
     let requested = a.install.clone().or_else(|| std::env::var("AZUP_GAME_DIR").ok().filter(|s| !s.is_empty()));
     let dir = match requested {
-        Some(d) => resolve_install(Path::new(&d))?,
+        Some(d) => resolve_install(Path::new(d.trim().trim_matches('"')))?,
         None => detect_install()?,
     };
-    ui.stage(1, STAGES, "locate install", &ui.value(&dir.display().to_string()), t.elapsed());
+    let directory = matches!(a.format.as_str(), "sdk" | "web");
+    let inputs = [dir.join("GameAssembly.dll"), metadata_path(&dir).ok_or("game metadata is missing")?];
+    let destination = output::validate(Path::new(&a.out), directory, &dir, &inputs)?;
+    let output = output::display(&destination);
+    ui.stage(1, STAGES, "locate install", &ui.value(&output::display(&dir)), t.elapsed());
     ui.info(&format!("output: {}", ui.value(&output)));
 
     // 2: read the game files
@@ -359,19 +371,17 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
         ("metadata_sha256", fp.metadata_sha.clone()),
         ("module_sha256", fp.module_sha.clone()),
     ];
-    // An old success marker must not survive a partially written replacement.
-    let manifest = manifest_path(a);
-    match std::fs::remove_file(&manifest) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("cannot replace manifest {}: {error}; existing output has not been changed", manifest.display())),
-    }
+    let tx = output::Transaction::new(&destination, directory)?;
     let mut web_counts = None;
+    let mut package_counts = None;
     let out = match a.format.as_str() {
+        "sdk" => {
+            package_counts = Some(package::generate(&md, &dll, &opts, &build, &tx.data)?);
+            String::new()
+        }
         "json" => export::to_json(&md, &dll, &opts, &build)?,
         "web" => {
-            let dir = std::path::Path::new(&a.out);
-            let (types, chunks) = export::to_web(&md, &dll, &opts, &build, dir)?;
+            let (types, chunks) = export::to_web(&md, &dll, &opts, &build, &tx.data)?;
             web_counts = Some((types, chunks));
             String::new()
         }
@@ -385,6 +395,7 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
         &format!(
             "{}{}",
             match a.format.as_str() {
+                "sdk" => format!("{} types in {} namespace headers", thousands(package_counts.unwrap().types), thousands(package_counts.unwrap().namespaces)),
                 "web" => format!("{} types in {} chunks", thousands(web_counts.unwrap().0), web_counts.unwrap().1),
                 "json" => format!("{} JSON document", bytes(out.len())),
                 _ => format!("{} structs", thousands(structs)),
@@ -399,26 +410,23 @@ pub fn run(a: &Args, ui: &Ui, version: &str) -> Res<bool> {
 
     // 7: write
     let t = Instant::now();
-    if a.format == "web" {
-        write_manifest(a, &fp, version, web_counts.unwrap().1)?;
-        ui.stage(7, STAGES, "write web data", &ui.value(&output), t.elapsed());
-        ui.summary(t_all.elapsed(), &output, 0, 0);
-        return Ok(true);
+    if !directory {
+        std::fs::write(&tx.data, &out).map_err(|e| format!("write staged output: {e}"))?;
     }
-    if let Some(parent) = Path::new(&a.out).parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    tx.write_manifest(&manifest_body(a, &fp, version, web_counts.map_or(0, |(_, chunks)| chunks), &tx.data)?)?;
+    if let Some(retained) = tx.publish()? {
+        ui.info(&format!("new output is ready; a locked previous export is retained at {}", output::display(&retained)));
     }
-    std::fs::write(&a.out, &out).map_err(|e| format!("write {}: {e}", a.out))?;
-    write_manifest(a, &fp, version, 0)?;
     ui.stage(
         7,
         STAGES,
-        if a.format == "json" { "write JSON" } else { "write header" },
-        &format!("{} · {}", ui.value(&bytes(out.len())), ui.dim(&format!("{output}.manifest"))),
+        match a.format.as_str() { "sdk" => "write SDK folder", "web" => "write web data", "json" => "write JSON", _ => "write header" },
+        &ui.value(&output),
         t.elapsed(),
     );
 
-    ui.summary(t_all.elapsed(), &output, out.len(), structs);
+    if a.format == "sdk" { ui.info(&format!("open {} for the offline catalog and include instructions", output::display(&destination.join("START.html")))); }
+    ui.summary(t_all.elapsed(), &output, package_counts.map_or(out.len(), |s| s.bytes), package_counts.map_or(structs, |s| s.types));
     Ok(true)
 }
 
@@ -465,6 +473,11 @@ mod tests {
             metadata_sha: "metadata".into(), module_sha: "module".into() }
     }
 
+    fn write_manifest(a: &Args, fp: &Fingerprint, version: &str, chunks: usize) -> Res<()> {
+        let body = manifest_body(a, fp, version, chunks, Path::new(&a.out))?;
+        std::fs::write(manifest_path(a), body).map_err(|e| e.to_string())
+    }
+
     #[test]
     fn cache_tracks_options_generator_and_game_build() {
         let temp = TempDir::new();
@@ -491,16 +504,20 @@ mod tests {
     }
 
     #[test]
-    fn cache_requires_existing_nonempty_output_and_current_manifest() {
+    fn cache_requires_intact_output_and_current_manifest() {
         let temp = TempDir::new();
         let a = temp.args("hpp");
         let fp = fingerprint();
+        std::fs::write(&a.out, "header").unwrap();
         write_manifest(&a, &fp, "1", 0).unwrap();
+        std::fs::remove_file(&a.out).unwrap();
         assert!(!manifest_matches(&a, &fp, "1"));
         std::fs::write(&a.out, "").unwrap();
         assert!(!manifest_matches(&a, &fp, "1"));
         std::fs::write(&a.out, "header").unwrap();
         assert!(manifest_matches(&a, &fp, "1"));
+        std::fs::write(&a.out, "broken").unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
         std::fs::write(manifest_path(&a), "build_id=build\nmetadata_sha256=metadata\nmodule_sha256=module\n").unwrap();
         assert!(!manifest_matches(&a, &fp, "1"));
     }
@@ -513,10 +530,15 @@ mod tests {
         std::fs::create_dir_all(&a.out).unwrap();
         std::fs::write(Path::new(&a.out).join("index.json"), "{}").unwrap();
         std::fs::write(Path::new(&a.out).join("types-0000.json"), "[]").unwrap();
+        std::fs::write(Path::new(&a.out).join("types-0001.json"), "[]").unwrap();
         write_manifest(&a, &fp, "1", 2).unwrap();
+        std::fs::remove_file(Path::new(&a.out).join("types-0001.json")).unwrap();
         assert!(!manifest_matches(&a, &fp, "1"));
         std::fs::write(Path::new(&a.out).join("types-0001.json"), "[]").unwrap();
         assert!(manifest_matches(&a, &fp, "1"));
+        std::fs::write(Path::new(&a.out).join("types-0000.json"), "[").unwrap();
+        assert!(!manifest_matches(&a, &fp, "1"));
+        std::fs::write(Path::new(&a.out).join("types-0000.json"), "[]").unwrap();
         std::fs::remove_file(Path::new(&a.out).join("index.json")).unwrap();
         assert!(!manifest_matches(&a, &fp, "1"));
     }
@@ -556,5 +578,26 @@ mod tests {
         std::fs::write(temp.0.join("global-metadata.dat"), "metadata").unwrap();
         assert!(!is_install(&temp.0));
         assert!(resolve_install(&temp.0).is_ok());
+    }
+
+    #[test]
+    fn metadata_pairing_never_crosses_a_nested_installation() {
+        let temp = TempDir::new();
+        let parent = temp.0.join("parent");
+        let child = parent.join("AZUPRO_JP");
+        let metadata = child.join("AzurPromilia_Data/il2cpp_data/Metadata");
+        std::fs::create_dir_all(&metadata).unwrap();
+        std::fs::write(parent.join("GameAssembly.dll"), "parent DLL").unwrap();
+        std::fs::write(child.join("GameAssembly.dll"), "child DLL").unwrap();
+        std::fs::write(child.join("AzurPromilia.exe"), "marker").unwrap();
+        std::fs::write(metadata.join("global-metadata.dat"), "child metadata").unwrap();
+        assert!(metadata_path(&parent).is_none());
+        assert!(resolve_install(&parent).is_err());
+        assert!(load_install(&parent).is_err());
+        assert!(!is_install(&parent));
+        let mut found = Vec::new();
+        collect_installs(&parent, 5, &mut found);
+        assert_eq!(found, vec![child.canonicalize().unwrap()]);
+        assert_eq!(load_install(&child).unwrap(), (b"child metadata".to_vec(), b"child DLL".to_vec()));
     }
 }
